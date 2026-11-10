@@ -2,7 +2,7 @@
 
 Status: **in progress**. This document is a public handoff, not a claim that R2 photos are implemented or deployed. Verify the latest source, provider configuration and owner instructions before making changes. Never put credentials, private object URLs or undisclosed security details in this public repository.
 
-Latest checkpoint: the selected bucket passed an authenticated access check. That check did not prove the bucket is private or empty. Local database and storage prototypes have passed isolated tests, but the upload, download and replacement flow is not integrated or deployed. Provider behavior, permissions, cleanup and real end-to-end testing remain open. The current Supabase project now contains real shop data; never use it as disposable test data.
+Latest checkpoint (November 10): the selected bucket passed an authenticated access check. With the owner’s approval, its public r2.dev endpoint was disabled and the provider reported no custom domains or objects on the first listing. This does not independently rule out other sharing paths, writers or future changes. Upload, download and replacement are integrated and tested in a local fixture, but **not deployed or verified end-to-end with the real provider**. Live database changes, service identity, server-side configuration, permissions, capacity and controlled provider checks remain open. The Supabase project contains real shop data; never use it as disposable test data.
 
 ## Current situation
 
