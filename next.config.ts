@@ -25,6 +25,18 @@ for (const name of ["NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "NEXT_PUBLIC_SUPABAS
 }
 
 const config: NextConfig = {
+  // Only the explicitly paired local harness may build a loopback browser client.
+  env: {
+    NEXT_PUBLIC_LOCAL_SUPABASE_FIXTURE_ALLOWED:
+      process.env.R2_TEST_FIXTURE === "local-only" &&
+      process.env.VERCEL === undefined &&
+      process.env.APP_URL === "http://127.0.0.1:3000" &&
+      process.env.NEXT_PUBLIC_SUPABASE_URL === "http://127.0.0.1:54321" &&
+      process.env.NEXT_PUBLIC_EXPECTED_SUPABASE_ORIGIN === "http://127.0.0.1:54321" &&
+      process.env.SUPABASE_EXPECTED_ORIGIN === "http://127.0.0.1:54321"
+        ? "yes"
+        : "no",
+  },
   poweredByHeader: false,
   allowedDevOrigins: ["127.0.0.1"],
   output: process.env.BUILD_STANDALONE === "1" ? "standalone" : undefined,

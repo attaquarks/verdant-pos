@@ -1,163 +1,143 @@
 import { requireApiContext } from "@/lib/auth";
 import { AppError } from "@/lib/errors";
 import { errorResponse, json } from "@/lib/http";
-import { readPhotoObject } from "@/lib/photo-storage";
+import { R2PhotoAdapter } from "@/lib/r2-photo-adapter";
+import { readR2Photo } from "@/lib/r2-photo-objects";
+import { uploadR2Photo } from "@/lib/r2-photo-workflow";
 import {
   assertPhotoOrigin,
   normalizePhoto,
   photoMime,
-  photoPath,
   photoUuid,
-  PHOTO_BUCKET,
-  PHOTO_MAX_BYTES,
   readPhotoBody,
 } from "@/lib/product-photos";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 type Context = { params: Promise<{ id: string }> };
-
-function unavailable(): AppError {
-  return new AppError("Photo service unavailable. Retry the same request safely.", 503);
+const unavailable = () =>
+  new AppError("Photo service unavailable. Retry the same request safely.", 503);
+function noStore(response: Response) {
+  response.headers.set("Cache-Control", "private, no-store");
+  response.headers.set("X-Content-Type-Options", "nosniff");
+  return response;
 }
-// Storage uploads do not currently accept an abort signal. A timeout can leave
-// an object behind; the unchanged retry checks it byte-for-byte before linking.
-async function timed<T>(work: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      work,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(unavailable()), 10_000);
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+async function current(
+  supabase: Awaited<ReturnType<typeof requireApiContext>>["supabase"],
+  shop: string,
+  product: string,
+) {
+  const result = await supabase
+    .from("r2_product_photos")
+    .select("version")
+    .eq("shop_id", shop)
+    .eq("product_id", product)
+    .maybeSingle();
+  if (result.error) throw unavailable();
+  return result.data;
 }
-
 export async function PUT(request: Request, context: Context) {
   try {
     assertPhotoOrigin(request);
     const mime = photoMime(request);
-    const productId = photoUuid((await context.params).id);
+    const product = photoUuid((await context.params).id);
     const requestId = photoUuid(request.headers.get("x-photo-request-id"));
     const expectedHeader = request.headers.get("x-photo-expected-version");
     if (expectedHeader === null) throw new AppError("Expected photo version is required.", 400);
     const expected = expectedHeader === "none" ? null : photoUuid(expectedHeader);
     const { supabase, shop } = await requireApiContext();
     if (!shop) throw new AppError("Shop unavailable.", 403);
-    const product = await supabase
-      .from("products")
-      .select("id")
-      .eq("shop_id", shop.id)
-      .eq("id", productId)
-      .maybeSingle();
-    if (product.error) throw unavailable();
-    if (!product.data) throw new AppError("Product not found.", 404);
-    const normalized = await normalizePhoto(await readPhotoBody(request), mime);
-    const reservation = await timed(
-      Promise.resolve(
-        supabase.rpc("reserve_product_photo", {
-          p_shop_id: shop.id,
-          p_product_id: productId,
-          p_upload_id: requestId,
-        }),
-      ),
+    const adapter = new R2PhotoAdapter(supabase, shop.id);
+    const receipt = await uploadR2Photo(
+      {
+        shop: shop.id,
+        product,
+        request: requestId,
+        expected,
+        mime,
+        body: await readPhotoBody(request),
+      },
+      adapter,
     );
-    if (reservation.error) {
-      if (reservation.error.code === "42501")
-        throw new AppError("Shop access is no longer available.", 403);
-      if (reservation.error.code === "23514")
-        throw new AppError("Photo storage limit reached.", 429);
-      if (["23505", "22023"].includes(reservation.error.code))
-        throw new AppError("Photo request conflicts with another upload.", 409);
-      throw unavailable();
+    // Cleanup is request-specific, and failures must not undo a committed photo.
+    let cleanup: "none" | "accepted" | "pending" = "pending";
+    try {
+      cleanup = await adapter.cleanup(product, requestId);
+    } catch {
+      /* leave pending */
     }
-    if (!reservation.data || reservation.data.upload_id !== requestId) throw unavailable();
-    const path = photoPath(shop.id, productId, requestId);
-    const bucket = supabase.storage.from(PHOTO_BUCKET);
-    const uploaded = await timed(
-      bucket.upload(path, normalized, {
-        contentType: "image/webp",
-        upsert: false,
-        // Discourage browser caching; Supabase's authenticated CDN may still
-        // serve a cached object to the same JWT until that token expires.
-        cacheControl: "0, no-store, private",
+    await adapter.authorize();
+    const metadata = await current(supabase, shop.id, product);
+    return noStore(
+      json({
+        ok: true,
+        product_id: receipt.product,
+        version: receipt.version,
+        current_version: metadata?.version ?? null,
+        cleanup,
       }),
     );
-    if (uploaded.error) {
-      // A prior response may have been lost, or another identical retry won.
-      // Never accept a duplicate key with different normalized bytes.
-      let prior: Buffer;
-      try {
-        prior = await readPhotoObject(supabase, path);
-      } catch {
-        throw unavailable();
-      }
-      if (prior.length > PHOTO_MAX_BYTES || !prior.equals(normalized))
-        throw new AppError("Photo request ID was already used for different content.", 409);
-    }
-    const linked = await supabase.rpc("link_product_photo", {
-      p_shop_id: shop.id,
-      p_product_id: productId,
-      p_expected_version: expected,
-      p_request_id: requestId,
-    });
-    if (linked.error) {
-      if (linked.error.code === "42501")
-        throw new AppError("Shop access is no longer available.", 403);
-      if (["23514", "23505", "22023"].includes(linked.error.code))
-        throw new AppError(
-          "Photo changed or request ID was already used. Refresh and try again.",
-          409,
-        );
-      throw unavailable();
-    }
-    if (!linked.data || linked.data.product_id !== productId || linked.data.version !== requestId)
-      throw unavailable();
-    return json({ ok: true, product_id: productId, version: requestId });
   } catch (error) {
-    const response = errorResponse(error);
-    response.headers.set("Cache-Control", "private, no-store");
-    return response;
+    return noStore(errorResponse(error));
   }
 }
 
-export async function GET(_request: Request, context: Context) {
+/** Retry only the authenticated actor's own committed request; clients cannot specify a key. */
+export async function POST(request: Request, context: Context) {
   try {
-    const productId = photoUuid((await context.params).id);
+    assertPhotoOrigin(request);
+    const product = photoUuid((await context.params).id);
+    const requestId = photoUuid(request.headers.get("x-photo-request-id"));
     const { supabase, shop } = await requireApiContext();
     if (!shop) throw new AppError("Shop unavailable.", 403);
-    const metadata = await supabase
-      .from("product_photos")
-      .select("version")
-      .eq("shop_id", shop.id)
-      .eq("product_id", productId)
-      .maybeSingle();
-    if (metadata.error) throw unavailable();
-    if (!metadata.data) throw new AppError("Photo not found.", 404);
-    const path = photoPath(shop.id, productId, metadata.data.version);
-    const bytes = await readPhotoObject(supabase, path);
+    const adapter = new R2PhotoAdapter(supabase, shop.id);
+    const cleanup = await adapter.cleanup(product, requestId);
+    return noStore(json({ ok: true, cleanup }));
+  } catch (error) {
+    return noStore(errorResponse(error));
+  }
+}
+
+export async function GET(request: Request, context: Context) {
+  try {
+    const product = photoUuid((await context.params).id);
+    const requested = new URL(request.url).searchParams.get("v");
+    const requestedVersion = requested === null ? null : photoUuid(requested);
+    const { supabase, shop } = await requireApiContext();
+    if (!shop) throw new AppError("Shop unavailable.", 403);
+    const adapter = new R2PhotoAdapter(supabase, shop.id);
+    await adapter.authorize();
+    const metadata = await current(supabase, shop.id, product);
+    if (!metadata) throw new AppError("Photo not found.", 404);
+    const version = photoUuid(metadata.version);
+    if (requestedVersion !== null && requestedVersion !== version)
+      throw new AppError("Photo version changed.", 409);
+    const attempt = await adapter.currentAttempt(product, version);
+    const bytes = await readR2Photo({ shop: shop.id, product, version: attempt });
     let normalized: Buffer;
     try {
-      normalized = await normalizePhoto(bytes);
+      normalized = await normalizePhoto(bytes, "image/webp");
     } catch {
       throw new AppError("Photo unavailable.", 404);
     }
-    return new Response(new Uint8Array(normalized), {
-      headers: {
-        "Content-Type": "image/webp",
-        "X-Content-Type-Options": "nosniff",
-        "Cache-Control": "private, no-store",
-        "Content-Security-Policy": "default-src 'none'",
-        Vary: "Cookie",
-      },
-    });
+    // Do not return bytes if access or current metadata changed during object read.
+    await adapter.authorize();
+    const fresh = await current(supabase, shop.id, product);
+    if (!fresh || fresh.version !== version) throw new AppError("Photo version changed.", 409);
+    // Re-resolve as well, checking the physical/logical pair and membership again.
+    if ((await adapter.currentAttempt(product, version)) !== attempt)
+      throw new AppError("Photo unavailable.", 404);
+    // A revocation can still race the final check and response; this is not instant revocation.
+    return noStore(
+      new Response(new Uint8Array(normalized), {
+        headers: {
+          "Content-Type": "image/webp",
+          "Content-Security-Policy": "default-src 'none'",
+          Vary: "Cookie",
+        },
+      }),
+    );
   } catch (error) {
-    const response = errorResponse(error);
-    response.headers.set("Cache-Control", "private, no-store");
-    response.headers.set("X-Content-Type-Options", "nosniff");
-    return response;
+    return noStore(errorResponse(error));
   }
 }

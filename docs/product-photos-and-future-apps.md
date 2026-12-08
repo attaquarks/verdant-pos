@@ -1,6 +1,6 @@
 # Product photos: web now, desktop and mobile later
 
-This document explains the intended direction for Verdant's product photos and the additional work a future desktop or mobile team must complete. It is **not a claim that offline selling or a production backup service exists**.
+This document retains historical Supabase Storage design context and describes additional work for a future desktop or mobile team. For the current local R2 candidate and hosted migration safety, see [R2 transition](r2-transition-status.md). It is **not a claim that offline selling or a production backup service exists**.
 
 ## Why not require a Cloudinary account for every shop?
 

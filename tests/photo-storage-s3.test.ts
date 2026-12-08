@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
   args: null as unknown,
   input: null as unknown,
 }));
-vi.mock("@/lib/env", () => ({ getSupabaseConfig: mocks.config }));
+vi.mock("@/lib/supabase/server-config", () => ({ getServerSupabaseConfig: mocks.config }));
 vi.mock("@aws-sdk/client-s3", () => ({
   S3Client: class {
     constructor(value: unknown) {

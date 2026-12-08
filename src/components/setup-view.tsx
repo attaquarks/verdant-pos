@@ -37,9 +37,7 @@ export function SetupView() {
           <div className="setup-truth">
             <ShieldCheck size={19} />
             <span>
-              {t(
-                "No database is connected yet. This screen does not represent a live shop or production activity.",
-              )}
+              {t("This installation is not ready yet. No shop information is shown here.")}
             </span>
           </div>
         </div>
@@ -56,13 +54,11 @@ export function SetupView() {
               <div>
                 <h3>
                   <Database size={17} />
-                  {t("Create and prepare a database")}
+                  {t("Check installation readiness")}
                 </h3>
                 <p>
-                  {t("Create a Supabase project. Apply the migrations in")}{" "}
-                  <code>supabase/migrations</code>{" "}
                   {t(
-                    "to create shop-scoped tables, access policies, and atomic posting functions.",
+                    "Ask your administrator to check the installation instructions before continuing.",
                   )}
                 </p>
               </div>
@@ -83,10 +79,15 @@ export function SetupView() {
                 <pre className="env-example">
                   <code>
                     {
-                      "NEXT_PUBLIC_SUPABASE_URL=…\nNEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=…\nAPP_URL=http://localhost:3000"
+                      "NEXT_PUBLIC_SUPABASE_URL=https://<project>.supabase.co\nNEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<publishable-key>\nSUPABASE_EXPECTED_ORIGIN=https://<project>.supabase.co\nNEXT_PUBLIC_EXPECTED_SUPABASE_ORIGIN=https://<project>.supabase.co\nAPP_URL=http://localhost:3000"
                     }
                   </code>
                 </pre>
+                <p>
+                  {t(
+                    "Both expected origins must match the project URL. Rebuild the application after changing the public origin.",
+                  )}
+                </p>
                 <p className="setup-key-warning">
                   {t("Never put a service-role key, database password, or secret key in a")}{" "}
                   <code>NEXT_PUBLIC_</code> {t("variable.")}
@@ -101,12 +102,12 @@ export function SetupView() {
                   {t("Configure authentication")}
                 </h3>
                 <p>
-                  {t("Enable email authentication. Add your application URL and")}{" "}
-                  <code>/auth/callback</code>{" "}
                   {t(
-                    "to Supabase’s allowed redirect URLs. Password recovery returns through that callback to",
+                    "Enable email authentication. Append each path to APP_URL and add both exact URLs separately to Supabase’s allowed redirect URLs:",
                   )}{" "}
-                  <code>/reset-password</code>.
+                  <code>/auth/callback</code> {t("and the direct recovery URL")}{" "}
+                  <code>/reset-password</code>.{" "}
+                  {t("Password recovery goes directly to the reset-password URL.")}
                 </p>
               </div>
             </li>
@@ -121,7 +122,7 @@ export function SetupView() {
                   {t(
                     "Restart the Next.js server after changing environment variables. Create an account, confirm your email if required, and complete the one-time shop setup.",
                   )}{" "}
-                  {t("Verify the connected project, migrations, and deployment before use.")}
+                  {t("Ask your administrator to verify the installation before use.")}
                 </p>
                 <Link href="/login" className="button button--primary">
                   {t("Continue to sign in")} <ArrowRight size={16} />

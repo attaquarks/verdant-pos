@@ -1,5 +1,7 @@
 # Product photos: staging QA and release boundaries
 
+> Historical Supabase Storage QA, not evidence for the selected hosted R2 backend. For current migration safety and candidate status, see [R2 transition](r2-transition-status.md).
+
 ## Scope
 
 The test used the actual Verdant Vercel review preview and the selected Verdant Supabase staging project, real Auth, PostgREST, Storage, and application routes. A fresh labeled QA shop, another QA shop, and disposable QA accounts were used. No existing shop's products or accounts were modified. The preview was not merged or promoted to the live frontend. The staging database is also used by the currently deployed prototype, so photo migrations changed that shared database's schema and Storage configuration, not its historical sale or stock data.

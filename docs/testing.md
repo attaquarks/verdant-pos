@@ -15,7 +15,7 @@ npm run build
 npm audit --audit-level=moderate
 ```
 
-The final npm run build above deliberately restores the normal environment after browser tests. The browser runner temporarily builds against an isolated loopback fixture; its build must not be mistaken for a build configured for your real Supabase project. Deployment builds must receive your own public project URL/key and APP_URL.
+The final npm run build above deliberately restores the normal environment after browser tests. The browser runner temporarily builds against an isolated loopback fixture; its build must not be mistaken for a build configured for your real Supabase project. Deployment builds must receive your own public project URL/key, independent expected origin pin, and APP_URL; see docs/deployment.md.
 
 ### Unit and server-boundary tests
 
@@ -27,7 +27,7 @@ The final npm run build above deliberately restores the normal environment after
 
 ### Real SQL integrity tests
 
-The database suites run the actual migration files in PGlite, a PostgreSQL engine compiled to WebAssembly. The test-only auth shim supplies verified fixture identities and ordinary database roles; SQL is not replaced with JavaScript business logic.
+The database suites run tracked legacy migrations 0001–0008 and test-only R2 component SQL in PGlite, a PostgreSQL engine compiled to WebAssembly. These executable R2 files in tests/fixtures/r2-sql are isolated fixtures only; never run them against hosted or persistent databases. The mixed fixture does not reproduce the selected hosted migration history or establish combined migration equivalence. The test-only auth shim supplies verified fixture identities and ordinary database roles; SQL is not replaced with JavaScript business logic.
 
 Coverage includes atomic multi-line rollback, negative/upper stock boundaries, strict nested payload checks, category/SKU/tenant constraints, receiving/weighted costs, unknown costs, imports, exact-once requests, changed-payload conflicts, cross-operator duplicate prevention, historical price/name/category/cost snapshots, fractional returns and cumulative rounding, restocked versus unsaleable COGS, reversals, credit collections/overcollection/refunds, expense/cash separation, report dates/DST, RLS/grants/private helpers, immutable history, stale catalog revisions, and execution of scripts/reconcile.sql.
 

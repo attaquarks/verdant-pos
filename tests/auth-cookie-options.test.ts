@@ -7,8 +7,11 @@ vi.mock("@supabase/ssr", () => ({
   createBrowserClient: factories.browser,
   createServerClient: factories.server,
 }));
-vi.mock("@/lib/env", () => ({
-  getSupabaseConfig: () => ({ url: "https://example.supabase.co", key: "public-test-key" }),
+vi.mock("@/lib/supabase/browser-config", () => ({
+  getBrowserSupabaseConfig: () => ({ url: "https://example.supabase.co", key: "public-test-key" }),
+}));
+vi.mock("@/lib/supabase/server-config", () => ({
+  getServerSupabaseConfig: () => ({ url: "https://example.supabase.co", key: "public-test-key" }),
 }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ getAll: () => [], set: vi.fn() }) }));
 import { createBrowserSupabase } from "../src/lib/supabase/client";

@@ -253,8 +253,13 @@ describe("less reading without losing meaning", () => {
     expect(urdu).not.toContain("Aaj ka hisaab");
     const setup = render(createElement(SetupView));
     expect(setup).toContain("Never put a service-role key, database password, or secret key");
-    expect(setup).toContain("No database is connected yet.");
-    expect(setup).toContain("Verify the connected project, migrations, and deployment before use.");
+    expect(setup).toContain("This installation is not ready yet.");
+    expect(setup).toContain("Ask your administrator to verify the installation before use.");
+    expect(setup).not.toMatch(/migration|supabase\/migrations/i);
+    const setupUrdu = render(createElement(SetupView), "ur");
+    expect(setupUrdu).toContain("یہ نظام ابھی تیار نہیں");
+    expect(setupUrdu).toContain("نظام کی تیاری جانچیں");
+    expect(setupUrdu).not.toMatch(/migration|مائیگریشن/i);
   });
   it("retains destructive, duplicate retry and backup safeguards and removes the requested sale paragraph", () => {
     const details = source("sale-details");

@@ -2,12 +2,12 @@ import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createServerSupabase } from "./supabase/server";
-import { isSupabaseConfigured } from "./env";
+import { isServerSupabaseConfigured } from "./supabase/server-config";
 import { AppError, databaseError } from "./errors";
 import type { Membership, Shop } from "./types";
 
 export const getUserContext = cache(async () => {
-  if (!isSupabaseConfigured()) throw new AppError("Supabase is not configured.", 503);
+  if (!isServerSupabaseConfigured()) throw new AppError("Supabase is not configured.", 503);
   const supabase = await createServerSupabase();
   const {
     data: { user },
@@ -53,7 +53,7 @@ export const getUserContext = cache(async () => {
   return { supabase, user, membership, shop };
 });
 export async function requireShop() {
-  if (!isSupabaseConfigured()) redirect("/setup");
+  if (!isServerSupabaseConfigured()) redirect("/setup");
   let context: Awaited<ReturnType<typeof getUserContext>>;
   try {
     context = await getUserContext();
@@ -66,7 +66,7 @@ export async function requireShop() {
   return { ...context, shop: context.shop, membership: context.membership };
 }
 export async function requireUser() {
-  if (!isSupabaseConfigured()) redirect("/setup");
+  if (!isServerSupabaseConfigured()) redirect("/setup");
   try {
     return await getUserContext();
   } catch (error) {

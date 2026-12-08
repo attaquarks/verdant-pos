@@ -1,12 +1,14 @@
 # Database core
 
+> Migration safety: the owner reports the selected hosted database has the combined R2 migration and not legacy 0004–0008. Keep Supabase GitHub database deployment off; never blindly push, reset, or replay this directory on the selected database. The bootstrap instructions below describe an isolated historical path, not the hosted R2 upgrade. See [R2 transition](r2-transition-status.md).
+
 ## Files and verification
 
 - `supabase/migrations/202610280001_core.sql`: the base transactional PostgreSQL migration; no extensions and no demo/business seed records. `gen_random_uuid()` is PostgreSQL core. PostgreSQL 15+ is required for security-invoker views; the local Supabase configuration selects PostgreSQL 17.
 - `supabase/migrations/202610280002_workflow_hardening.sql`: audited optimistic catalog revisions, original COGS retained for unsaleable returns, currency frozen once products exist, and no future-dated cash/expense postings.
 - `tests/accounting-edges.test.ts`: nine additional SQL integration checks, including execution of the published read-only reconciliation SQL.
 - `supabase/config.toml`: optional local Supabase configuration. Only `public` is exposed to PostgREST; `pos_private` is not exposed.
-- `tests/helpers/database.ts`: isolated in-memory PostgreSQL engine, test-only `auth.users` / `auth.uid()` and `anon`, `authenticated`, `service_role` roles. Loads every `.sql` migration from disk in filename order. No production auth stubs are installed.
+- `tests/helpers/database.ts`: isolated in-memory PostgreSQL engine, test-only `auth.users` / `auth.uid()` and `anon`, `authenticated`, `service_role` roles. Loads tracked SQL migrations in filename order, followed by the R2 component fixtures for non-core tests. This mixed synthetic schema is not the hosted history. No production auth stubs are installed.
 - `tests/database.test.ts`: real SQL integration tests, not repository/RPC mocks.
 
 Run after installing the project's dependencies:
@@ -31,7 +33,7 @@ supabase db reset             # DESTRUCTIVE: local development database only
 supabase status
 ```
 
-Use the URL and publishable/anon key printed by the local stack in the application's environment. Email confirmation is enabled; the local inbox is normally at `http://localhost:54324`. Do not put a service-role/database-owner credential in browser or ordinary application code. For a hosted project, review/commit the migration, link the intended project, and apply it with the normal Supabase migration workflow. This deliverable has not connected to or modified a hosted project.
+Use the URL and publishable/anon key printed by the local stack in the application's environment. Email confirmation is enabled; the local inbox is normally at `http://localhost:54324`. Do not put a service-role/database-owner credential in browser or ordinary application code. For any hosted project, independently review actual history and schema and obtain owner approval for a specific plan; do not blindly apply this historical directory. The local overlay has not connected to or modified a hosted project.
 
 Running the migration on plain PostgreSQL requires the standard Supabase `auth.users(id uuid)` table, `auth.uid()` function, and `anon`/`authenticated` roles to already exist. The test helper creates a minimal equivalent only for isolated tests. Never install a `current_setting`-only auth shim in production: Supabase Auth/PostgREST must verify the JWT before assigning `auth.uid()`.
 

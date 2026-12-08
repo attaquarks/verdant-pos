@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ cookies: vi.fn(), exchange: vi.fn(), create: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: mocks.cookies }));
-vi.mock("@/lib/env", () => ({
-  getSupabaseConfig: () => ({ url: "https://fixture.test", key: "sb_publishable_fixture" }),
+vi.mock("@/lib/supabase/server-config", () => ({
+  getServerSupabaseConfig: () => ({ url: "https://fixture.test", key: "sb_publishable_fixture" }),
 }));
 vi.mock("@supabase/ssr", () => ({ createServerClient: mocks.create }));
 import { POST } from "../src/app/auth/email-code/route";

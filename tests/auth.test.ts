@@ -13,7 +13,7 @@ vi.mock("next/navigation", () => ({
     throw new Error(`REDIRECT:${path}`);
   },
 }));
-vi.mock("@/lib/env", () => ({ isSupabaseConfigured: () => true }));
+vi.mock("@/lib/supabase/server-config", () => ({ isServerSupabaseConfigured: () => true }));
 vi.mock("@/lib/supabase/server", () => ({
   createServerSupabase: async () => ({
     auth: { getUser: mocks.getUser },

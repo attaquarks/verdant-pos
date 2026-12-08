@@ -12,7 +12,10 @@ import {
   PhotoField,
   ProductPhoto,
   photoErrorKey,
+  PhotoUploadError,
+  pendingPhotoCleanup,
   preparePhoto,
+  retryPhotoCleanup,
   uploadPhoto,
   type PhotoAttempt,
 } from "./product-photo";
@@ -23,7 +26,11 @@ export function ProductCard({
   version,
   photoLoading,
   photoError,
+  photoDenied,
+  photoRevision,
+  onPhotoError,
   onPhotoSaved,
+  onPhotoRetry,
   onMovements,
   onClose,
 }: {
@@ -32,23 +39,80 @@ export function ProductCard({
   version?: string | null;
   photoLoading: boolean;
   photoError: boolean;
+  photoDenied: boolean;
+  photoRevision: number;
+  onPhotoError: (productId: string, version: string) => void;
   onPhotoSaved: () => void;
+  onPhotoRetry: () => void;
   onMovements: () => void;
   onClose: () => void;
 }) {
   const t = useT();
   const id = useId();
+  const [imageFailure, setImageFailure] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [current, setCurrent] = useState<string | null>(version ?? null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [pendingCleanup, setPendingCleanup] = useState<string[]>([]);
+  const [cleanupError, setCleanupError] = useState(false);
   const attempt = useRef<PhotoAttempt | null>(null);
+  const operationBusy = useRef(false);
+  const [conflictRevision, setConflictRevision] = useState<number | null>(null);
+  const cleanupGeneration = useRef(0);
   useEffect(() => {
-    if (!photoLoading && !photoError) setCurrent(version ?? null);
-  }, [version, photoLoading, photoError]);
+    if (photoDenied) setCurrent(null);
+    else if (!photoLoading && !photoError) setCurrent(version ?? null);
+  }, [version, photoLoading, photoError, photoDenied]);
+  async function refreshCleanup() {
+    const generation = ++cleanupGeneration.current;
+    try {
+      const requests = await pendingPhotoCleanup(product.id);
+      if (generation === cleanupGeneration.current) {
+        setPendingCleanup(requests);
+        setCleanupError(false);
+        return requests;
+      }
+    } catch {
+      if (generation === cleanupGeneration.current) setCleanupError(true);
+    }
+    return null;
+  }
+  useEffect(() => {
+    let active = true;
+    const generationRef = cleanupGeneration;
+    const generation = ++generationRef.current;
+    pendingPhotoCleanup(product.id).then(
+      (requests) => {
+        if (active && generation === cleanupGeneration.current) {
+          setPendingCleanup(requests);
+          setCleanupError(false);
+        }
+      },
+      () => {
+        if (active && generation === cleanupGeneration.current) setCleanupError(true);
+      },
+    );
+    return () => {
+      active = false;
+      generationRef.current++;
+    };
+  }, [product.id]);
+  const awaitingConflictRefresh =
+    conflictRevision !== null &&
+    (photoRevision <= conflictRevision || photoLoading || photoError || photoDenied);
   async function savePhoto() {
-    if (!file || pending || photoLoading || photoError) return;
+    if (
+      !file ||
+      operationBusy.current ||
+      photoLoading ||
+      photoError ||
+      photoDenied ||
+      awaitingConflictRefresh
+    )
+      return;
+    operationBusy.current = true;
     setPending(true);
     setError(null);
     setMessage(null);
@@ -60,15 +124,72 @@ export function ProductCard({
           requestId: crypto.randomUUID(),
           bytes: await preparePhoto(file),
         };
+      const requestId = attempt.current.requestId;
       const next = await uploadPhoto(attempt.current);
-      setCurrent(next);
+      setCurrent(next.current);
+      const requests = await refreshCleanup();
+      // A failed discovery is not evidence that a known receipt has cleared.
+      if (requests === null && next.cleanup === "pending")
+        setPendingCleanup((previous) =>
+          previous.includes(requestId) ? previous : [...previous, requestId],
+        );
       setFile(null);
       attempt.current = null;
+      setConflictRevision(null);
       onPhotoSaved();
-      setMessage(sourceMessage("Photo saved."));
+      if (next.current !== requestId)
+        setMessage(sourceMessage("Earlier photo saved; a newer photo is current."));
+      else if (requests?.length === 0) setMessage(sourceMessage("Photo saved."));
+      else if (requests === null && next.cleanup !== "pending")
+        setMessage(sourceMessage("Photo saved. Cleanup status could not be checked."));
     } catch (caught) {
-      setError(sourceMessage(photoErrorKey(caught)));
+      if (caught instanceof PhotoUploadError && caught.status === 409) {
+        // A conflict ends this attempt. Only an explicit save after a successful
+        // authenticated version refresh may create a new request ID.
+        attempt.current = null;
+        setConflictRevision(photoRevision);
+        onPhotoRetry();
+        setError(
+          sourceMessage(
+            "Photo changed or the request conflicted. Review the current photo, then save again if you want to replace it.",
+          ),
+        );
+      } else setError(sourceMessage(photoErrorKey(caught)));
     } finally {
+      operationBusy.current = false;
+      setPending(false);
+    }
+  }
+  async function retryCleanup() {
+    if (operationBusy.current || !pendingCleanup.length || photoDenied) return;
+    operationBusy.current = true;
+    setPending(true);
+    setMessage(null);
+    setError(null);
+    try {
+      const done = await retryPhotoCleanup(product.id, pendingCleanup[0]);
+      const requests = await refreshCleanup();
+      if (done && requests?.length === 0) setMessage(sourceMessage("Photo saved."));
+      else if (!done && requests !== null)
+        setError(
+          sourceMessage(
+            "Could not confirm previous photo cleanup. Try again if cleanup is still pending.",
+          ),
+        );
+    } finally {
+      operationBusy.current = false;
+      setPending(false);
+    }
+  }
+  async function retryCleanupStatus() {
+    if (operationBusy.current || photoDenied) return;
+    operationBusy.current = true;
+    setPending(true);
+    setMessage(null);
+    try {
+      await refreshCleanup();
+    } finally {
+      operationBusy.current = false;
       setPending(false);
     }
   }
@@ -91,9 +212,56 @@ export function ProductCard({
     >
       {error && <Notice>{error}</Notice>}
       {message && <Notice tone="success">{message}</Notice>}
-      {photoError && <Notice tone="warning">{t("Photo unavailable. Try again later.")}</Notice>}
+      {cleanupError && (
+        <div>
+          <Notice tone="warning">
+            {t("Photo cleanup status unavailable. Retry checking status.")}
+          </Notice>
+          <Button
+            variant="secondary"
+            disabled={pending || photoDenied}
+            onClick={retryCleanupStatus}
+          >
+            {t("Retry cleanup status")}
+          </Button>
+        </div>
+      )}
+      {pendingCleanup.length > 0 && (
+        <div>
+          <Notice tone="warning">{t("Photo saved; previous photo cleanup pending.")}</Notice>
+          <Button variant="secondary" disabled={pending || photoDenied} onClick={retryCleanup}>
+            {t("Finish previous photo update")}
+          </Button>
+        </div>
+      )}
+      {(photoError || (current && imageFailure === JSON.stringify([current, photoRevision]))) && (
+        <div role="status">
+          <Notice tone="warning">
+            {photoDenied
+              ? t("Photo access changed. Refresh the page or sign in again.")
+              : photoError
+                ? t("Photo status unavailable. The displayed photo may be out of date.")
+                : t("Photo could not be loaded.")}
+          </Notice>
+          {!photoDenied && (
+            <Button variant="secondary" disabled={photoLoading} onClick={onPhotoRetry}>
+              {t("Retry loading photo")}
+            </Button>
+          )}
+        </div>
+      )}
       <div className="product-card-image">
-        <ProductPhoto productId={product.id} name={product.name} version={current} size="card" />
+        <ProductPhoto
+          productId={product.id}
+          name={product.name}
+          version={photoDenied ? null : current}
+          retryToken={photoRevision}
+          onPhotoError={(id, failedVersion) => {
+            setImageFailure(JSON.stringify([failedVersion, photoRevision]));
+            onPhotoError(id, failedVersion);
+          }}
+          size="card"
+        />
       </div>
       <dl className="product-card-details">
         <div>
@@ -135,7 +303,7 @@ export function ProductCard({
       </dl>
       <PhotoField
         id={`${id}-photo`}
-        disabled={pending || photoLoading || photoError}
+        disabled={pending || photoLoading || photoError || photoDenied || awaitingConflictRefresh}
         onChange={(selected) => {
           setFile(selected);
           attempt.current = null;
@@ -144,7 +312,11 @@ export function ProductCard({
         }}
       />
       {file && (
-        <Button onClick={savePhoto} pending={pending} disabled={photoLoading || photoError}>
+        <Button
+          onClick={savePhoto}
+          pending={pending}
+          disabled={photoLoading || photoError || photoDenied || awaitingConflictRefresh}
+        >
           {t("Save photo")}
         </Button>
       )}
