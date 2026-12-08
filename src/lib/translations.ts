@@ -36,6 +36,33 @@ export const ur = {
   "Product photo": "چیز کی تصویر",
   "Save photo": "تصویر محفوظ کریں",
   "Photo saved.": "تصویر محفوظ ہو گئی۔",
+  "Earlier photo saved; a newer photo is current.":
+    "پہلی تصویر محفوظ ہوئی تھی؛ اب نئی تصویر موجود ہے۔",
+  "Earlier photo saved; a newer photo is current. Previous photo cleanup pending.":
+    "پہلی تصویر محفوظ ہوئی تھی؛ اب نئی تصویر موجود ہے۔ پچھلی تصویر کی صفائی ابھی باقی ہے۔",
+  "Photo saved. Cleanup status could not be checked.":
+    "تصویر محفوظ ہو گئی۔ صفائی کی حالت معلوم نہیں ہو سکی۔",
+  "Photo cleanup status unavailable. Retry checking status.":
+    "تصویر کی صفائی کی حالت دستیاب نہیں۔ حالت دوبارہ چیک کریں۔",
+  "Retry cleanup status": "صفائی کی حالت دوبارہ چیک کریں",
+  "Could not confirm previous photo cleanup. Try again if cleanup is still pending.":
+    "پچھلی تصویر کی صفائی کی تصدیق نہیں ہو سکی۔ اگر صفائی باقی ہے تو دوبارہ کوشش کریں۔",
+  "Photo changed or the request conflicted. Review the current photo, then save again if you want to replace it.":
+    "تصویر بدل گئی ہے یا درخواست میں تضاد ہے۔ موجودہ تصویر دیکھیں، پھر اگر اسے بدلنا چاہیں تو دوبارہ محفوظ کریں۔",
+  "Photo saved; previous photo cleanup pending.":
+    "تصویر محفوظ ہو گئی؛ پچھلی تصویر کی صفائی ابھی باقی ہے۔",
+  "Finish previous photo update": "پچھلی تصویر کی تبدیلی مکمل کریں",
+  "Photo cleanup status unavailable. Close and reopen to retry.":
+    "تصویر کی صفائی کی حالت دستیاب نہیں۔ دوبارہ کوشش کے لیے بند کر کے کھولیں۔",
+  "Retry previous photo cleanup": "پچھلی تصویر کی صفائی دوبارہ آزمائیں",
+  "Retry loading photo": "تصویر دوبارہ لوڈ کریں",
+  "Photo could not be loaded.": "تصویر لوڈ نہیں ہو سکی۔",
+  "Photo access changed. Refresh the page or sign in again.":
+    "تصویر تک رسائی بدل گئی ہے۔ صفحہ تازہ کریں یا دوبارہ سائن اِن کریں۔",
+  "Photo status unavailable. The displayed photo may be out of date.":
+    "تصویر کی حالت دستیاب نہیں۔ دکھائی گئی تصویر پرانی ہو سکتی ہے۔",
+  "Photo status unavailable. Displayed photos may be out of date.":
+    "تصاویر کی حالت دستیاب نہیں۔ دکھائی گئی تصاویر پرانی ہو سکتی ہیں۔",
   "Photo unavailable. Try again later.": "تصویر ابھی دستیاب نہیں۔ بعد میں کوشش کریں۔",
   "Photo is too large. Choose a smaller photo.": "تصویر بہت بڑی ہے۔ چھوٹی تصویر چنیں۔",
   "Choose a JPEG, PNG or WebP photo.": "JPEG، PNG یا WebP تصویر چنیں۔",
@@ -909,6 +936,13 @@ export const ur = {
   "Never put a service-role key, database password, or secret key in a":
     "سروس رول کلید، ڈیٹابیس پاس ورڈ یا خفیہ کلید کبھی اس میں نہ رکھیں:",
   "Configure authentication": "سائن اِن کا نظام تیار کریں",
+  "Both expected origins must match the project URL. Rebuild the application after changing the public origin.":
+    "دونوں متوقع اوریجن پروجیکٹ URL سے ملنے چاہئیں۔ عوامی اوریجن بدلنے کے بعد ایپ دوبارہ بنائیں۔",
+  "Enable email authentication. Append each path to APP_URL and add both exact URLs separately to Supabase’s allowed redirect URLs:":
+    "ای میل سائن اِن کھولیں۔ ہر راستہ APP_URL کے ساتھ جوڑ کر دونوں مکمل URLs الگ الگ Supabase کے منظور شدہ واپسی URLs میں شامل کریں:",
+  "and the direct recovery URL": "اور بحالی کا براہ راست URL",
+  "Password recovery goes directly to the reset-password URL.":
+    "پاس ورڈ کی بحالی براہ راست reset-password URL پر جاتی ہے۔",
   "Enable email authentication. Add your application URL and":
     "ای میل سائن اِن کھولیں۔ اپنی ایپ کا URL اور",
   "to Supabase’s allowed redirect URLs. Password recovery returns through that callback to":
@@ -922,6 +956,13 @@ export const ur = {
   "No demo business data": "کوئی فرضی کاروباری ڈیٹا نہیں",
   "A connected project, applied migrations, and a production deployment still need to be verified in your environment. See the project README and docs for setup, backups, and verification.":
     "اپنے نظام میں جڑے پروجیکٹ، مائیگریشن اور اصل تنصیب کی جانچ ضروری ہے۔ تیاری، بیک اپ اور جانچ کے لیے README اور ہدایات دیکھیں۔",
+  "This installation is not ready yet. No shop information is shown here.":
+    "یہ نظام ابھی تیار نہیں۔ یہاں دکان کا کوئی ریکارڈ نہیں دکھایا جا رہا۔",
+  "Check installation readiness": "نظام کی تیاری جانچیں",
+  "Ask your administrator to check the installation instructions before continuing.":
+    "آگے بڑھنے سے پہلے منتظم سے نظام کی ہدایات جانچنے کو کہیں۔",
+  "Ask your administrator to verify the installation before use.":
+    "استعمال سے پہلے منتظم سے نظام کی جانچ کروائیں۔",
   "Built for the business of every day.": "دکان کے ہر دن کے لیے۔",
   POS: "POS",
   "Dismiss message": "پیغام ہٹائیں",

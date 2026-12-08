@@ -5,6 +5,7 @@ export const FIXTURE_PUBLISHABLE_KEY = "sb_publishable_verdant_e2e_local_only";
 export const FIXTURE_CONTROL_HEADER = "x-verdant-fixture";
 export const FIXTURE_CONTROL_VALUE = "local-tests-only";
 export const FIXTURE_CREDENTIALS = {
+  machine: { email: "machine@verdant-fixture.test", password: "fixture-machine-password" },
   owner: { email: "owner@verdant-fixture.test", password: "Verdant-fixture-owner-2026!" },
   staff: { email: "staff@verdant-fixture.test", password: "Verdant-fixture-staff-2026!" },
   other: { email: "other@verdant-fixture.test", password: "Verdant-fixture-other-2026!" },

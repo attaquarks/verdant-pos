@@ -17,13 +17,13 @@ Verdant is a non-AI point-of-sale and inventory application for Pakistani shopke
 - `docs/deployment.md`, `docs/backup-restore.md`: deployment and recovery guidance. Some historical documents may describe earlier states or omit later photo changes; verify against current migrations and project settings.
 - `docs/cloud-qa-2026-10-30.md` and `docs/qa-security-cookies.md`, when present after the QA changes are merged: the earlier cloud QA and cookie review.
 
-Read the migration directory in order. Existing hosted environments may already have later photo migrations even when an older frontend is live. Confirm exact applied versions before proposing schema changes; never apply a migration to a shared database without explicit approval.
+Review the migration directory as historical source, not an automatic deployment plan. The owner reports the combined R2 migration installed and legacy 0004–0008 unapplied. Keep Supabase GitHub database deployment off and do not blindly push/reset or replay migrations. Confirm actual state before any approved changes; see docs/r2-transition-status.md.
 
 ## Photos: current limitations
 
 Product images are optional and stored in a private cloud storage bucket, separately from product metadata. The normal website upload reduces and re-encodes images, with a 2 MiB stored-file ceiling. Access is scoped to the active shop member. Successful product save and photo upload are separate operations, so retry behavior matters.
 
-The current replacement flow displays the new photo, but **automatic deletion of the previous stored file is not implemented**. Old versions and interrupted uploads may remain and count toward existing per-shop and bucket limits. Do not claim that only one stored file per product is guaranteed. The owner wants replacement-only deletion—not a general historical cleanup. Design and test that change separately, including safe behavior if an upload or response is interrupted and protection of the current image. Do not delete any other objects or alter financial history. The selected staging database also serves the current prototype; obtain explicit approval for schema changes, real-object deletion tests, and deployment.
+The local R2 candidate includes replacement-only cleanup and retry handling, exercised in fixtures but not established here as hosted end-to-end behavior. Old versions and interrupted uploads can remain and count toward limits; do not claim a single stored file per product is guaranteed. Do not sweep unrelated historical objects or alter financial history. The selected database serves real records; obtain explicit approval for schema changes, real-object deletion tests, and deployment.
 
 For current configuration, storage-usage and security notes, read the photo documents above. Storage allocations are shared at the provider account/organization level; they are not a separate provider allowance for each shop. Verify current quotas, prices and actual usage directly with the provider before making capacity or cost claims.
 

@@ -22,6 +22,7 @@ import {
   type FixtureState,
 } from "./fixture-config";
 
+const MACHINE = "20000000-0000-4000-8000-000000000001";
 const HOST = "127.0.0.1";
 const PORT = 54321;
 const BODY_LIMIT = 600_000;
@@ -41,6 +42,7 @@ const TABLES = new Set([
   "categories",
   "products",
   "product_photos",
+  "r2_product_photos",
   "sales_ledger",
   "sale_items_ledger",
   "inventory_movements",
@@ -49,10 +51,63 @@ const TABLES = new Set([
   "cashbook_entries",
   "expenses",
 ]);
-type SqlType = "uuid" | "text" | "jsonb" | "numeric" | "timestamptz" | "date";
+type SqlType = "uuid" | "text" | "jsonb" | "integer" | "numeric" | "timestamptz" | "date";
 type RpcArgument = readonly [string, SqlType];
 /** Explicit signatures: no arbitrary function names, argument names, or casts. */
 const RPCS: Record<string, readonly RpcArgument[]> = {
+  reserve_r2_photo: [
+    ["p_shop_id", "uuid"],
+    ["p_product_id", "uuid"],
+    ["p_request_id", "uuid"],
+    ["p_expected_version", "uuid"],
+    ["p_digest", "text"],
+    ["p_byte_size", "integer"],
+  ],
+  begin_r2_photo_attempt: [
+    ["p_request_id", "uuid"],
+    ["p_attempt_id", "uuid"],
+    ["p_actor_id", "uuid"],
+    ["p_shop_id", "uuid"],
+    ["p_product_id", "uuid"],
+    ["p_expected_version", "uuid"],
+    ["p_digest", "text"],
+    ["p_byte_size", "integer"],
+  ],
+  fence_r2_photo_registration: [
+    ["p_request_id", "uuid"],
+    ["p_attempt_id", "uuid"],
+    ["p_actor_id", "uuid"],
+    ["p_shop_id", "uuid"],
+    ["p_product_id", "uuid"],
+    ["p_expected_version", "uuid"],
+    ["p_digest", "text"],
+    ["p_byte_size", "integer"],
+  ],
+  r2_photo_current_for_actor: [
+    ["p_actor_id", "uuid"],
+    ["p_shop_id", "uuid"],
+    ["p_product_id", "uuid"],
+    ["p_version", "uuid"],
+  ],
+  finalize_r2_photo: [
+    ["p_request_id", "uuid"],
+    ["p_attempt_id", "uuid"],
+  ],
+  abandon_r2_photo_attempt: [
+    ["p_request_id", "uuid"],
+    ["p_attempt_id", "uuid"],
+  ],
+  r2_photo_cleanup_status: [["p_request_id", "uuid"]],
+  r2_photo_pending_cleanup: [
+    ["p_shop_id", "uuid"],
+    ["p_product_id", "uuid"],
+  ],
+  r2_photo_cleanup_for_request: [
+    ["p_request_id", "uuid"],
+    ["p_actor_id", "uuid"],
+    ["p_shop_id", "uuid"],
+  ],
+  accept_r2_photo_cleanup: [["p_attempt_id", "uuid"]],
   create_shop: [
     ["p_name", "text"],
     ["p_currency", "text"],
@@ -270,7 +325,7 @@ interface Session {
   user: FixtureUser;
 }
 function userFor(kind: keyof typeof FIXTURE_CREDENTIALS): FixtureUser {
-  const id = USERS[kind],
+  const id = kind === "machine" ? MACHINE : USERS[kind],
     email = FIXTURE_CREDENTIALS[kind].email;
   return {
     id,
@@ -310,8 +365,9 @@ async function seed(db: PGlite): Promise<FixtureState["fixture"]> {
   // Only fixture administration runs as database owner. auth.users is the tiny
   // existing test auth shim. ALL business rows below are created by real RPCs.
   await db.exec("truncate public.shops, auth.users cascade");
-  for (const id of [USERS.owner, USERS.other, USERS.outsider, USERS.staff])
+  for (const id of [USERS.owner, USERS.other, USERS.outsider, USERS.staff, MACHINE])
     await db.query("insert into auth.users(id) values ($1)", [id]);
+  await db.query("insert into pos_private.r2_photo_machine(user_id) values ($1)", [MACHINE]);
   const shop = await rpc(db, USERS.owner, "create_shop", [
     FIXTURE_NAMES.shop,
     "USD",
@@ -623,6 +679,9 @@ export async function startFixtureServer() {
   // Private, ephemeral fixture bytes only. DB objects and this map are changed
   // together inside the same serial queue; neither is a production storage API.
   const photoBytes = new Map<string, { bytes: Buffer; mime: string }>();
+  const r2Bytes = new Map<string, Buffer>();
+  let r2FailDelete = false;
+  let r2PutCount = 0;
   let calls: FixtureState["calls"] = {
     signIn: 0,
     getUser: 0,
@@ -775,6 +834,9 @@ export async function startFixtureServer() {
             // rows whose fixture bytes were discarded (or vice versa).
             await db.query("delete from storage.objects where bucket_id=$1", [PHOTO_BUCKET]);
             photoBytes.clear();
+            r2Bytes.clear();
+            r2FailDelete = false;
+            r2PutCount = 0;
             fixture = await seed(db);
             changedPasswords.clear();
             emailHashes.clear();
@@ -785,6 +847,45 @@ export async function startFixtureServer() {
             return snapshot();
           });
           send(res, 200, data);
+          return;
+        }
+        if (url.pathname === "/__fixture/switch-staff-shop" && req.method === "POST") {
+          await serial(() =>
+            db.query(
+              "update public.shop_memberships set shop_id=$1 where user_id=$2 and shop_id=$3",
+              [fixture.otherShopId, USERS.staff, fixture.shopId],
+            ),
+          );
+          send(res, 200, { ok: true });
+          return;
+        }
+        if (url.pathname === "/__fixture/r2-invalidate-machine" && req.method === "POST") {
+          let invalidated = 0;
+          for (const [token, session] of sessions) {
+            if (session.user.id === MACHINE) {
+              sessions.delete(token);
+              refreshTokens.delete(session.refresh_token);
+              invalidated++;
+            }
+          }
+          send(res, 200, { invalidated });
+          return;
+        }
+        if (url.pathname === "/__fixture/r2-state" && req.method === "GET") {
+          send(res, 200, { count: r2Bytes.size, keys: [...r2Bytes.keys()], putCount: r2PutCount });
+          return;
+        }
+        if (url.pathname === "/__fixture/r2-corrupt" && req.method === "POST") {
+          const key = [...r2Bytes.keys()][0];
+          if (!key) throw new HttpError(404, "No fixture object.");
+          r2Bytes.set(key, Buffer.from("malformed fixture object"));
+          send(res, 200, { ok: true });
+          return;
+        }
+        if (url.pathname === "/__fixture/r2-fail-delete" && req.method === "POST") {
+          const body = await jsonBody(req);
+          r2FailDelete = body.fail === true;
+          send(res, 200, { ok: true });
           return;
         }
         // Synthetic email sessions ONLY: no SMTP, real identities or hosted Auth.
@@ -812,6 +913,49 @@ export async function startFixtureServer() {
           return;
         }
         throw new HttpError(404, "Unknown test-only fixture endpoint or method.");
+      }
+      // Deliberately non-S3-compliant synthetic R2 byte double, never deployed.
+      if (url.pathname.startsWith("/synthetic-private-bucket/")) {
+        if (!String(req.headers.authorization ?? "").includes("Credential=synthetic-access/"))
+          throw new HttpError(403, "Fixture R2 credential required.");
+        const key = url.pathname.slice("/synthetic-private-bucket/".length);
+        if (!PHOTO_PATH.test(key)) throw new HttpError(400, "Invalid fixture key.");
+        if (req.method === "PUT") {
+          const bytes = await photoBody(req);
+          r2PutCount++;
+          if (req.headers["if-none-match"] !== "*" || r2Bytes.has(key)) {
+            res.writeHead(412);
+            res.end();
+            return;
+          }
+          r2Bytes.set(key, bytes);
+          res.writeHead(200, { etag: '"fixture"' });
+          res.end();
+          return;
+        }
+        if (req.method === "GET") {
+          const bytes = r2Bytes.get(key);
+          if (!bytes) {
+            res.writeHead(404);
+            res.end();
+            return;
+          }
+          res.writeHead(200, { "content-length": bytes.length, "content-type": "image/webp" });
+          res.end(bytes);
+          return;
+        }
+        if (req.method === "DELETE") {
+          if (r2FailDelete) {
+            res.writeHead(503);
+            res.end();
+            return;
+          }
+          r2Bytes.delete(key);
+          res.writeHead(204);
+          res.end();
+          return;
+        }
+        throw new HttpError(405, "Unsupported fixture R2 method.");
       }
       requireKey(req);
       if (url.pathname === "/auth/v1/token" && req.method === "POST") {

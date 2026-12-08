@@ -11,15 +11,17 @@ export async function GET(request: Request) {
     const ids = raw ? raw.split(",") : [];
     if (!ids.length || ids.length > 100) throw new AppError("Provide 1 to 100 product IDs.", 400);
     const parsed = [...new Set(ids.map(photoUuid))];
-    const { supabase, shop } = await requireApiContext();
+    const { supabase, shop, user } = await requireApiContext();
     if (!shop) throw new AppError("Shop unavailable.", 403);
     const result = await supabase
-      .from("product_photos")
+      .from("r2_product_photos")
       .select("product_id,version")
       .eq("shop_id", shop.id)
       .in("product_id", parsed);
     if (result.error) throw new AppError("Photo service unavailable.", 503);
-    return json({ photos: result.data ?? [] });
+    const response = json({ userId: user.id, shopId: shop.id, photos: result.data ?? [] });
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
   } catch (error) {
     const response = errorResponse(error);
     response.headers.set("Cache-Control", "private, no-store");

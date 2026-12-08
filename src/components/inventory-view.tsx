@@ -18,7 +18,8 @@ import {
 } from "lucide-react";
 import type { InventoryData, Product, Shop } from "../lib/types";
 import { money, quantity, stockStatus } from "../lib/money";
-import { useQueryFilters, useRemote } from "./hooks";
+import { useQueryFilters } from "./hooks";
+import { usePhotoVersions } from "./use-photo-versions";
 import { ProductCard } from "./product-card";
 import { ProductPhoto } from "./product-photo";
 import { unitCost } from "./format";
@@ -47,7 +48,15 @@ type ProductDialog = {
   mode: "card" | "edit" | "sell" | "receive" | "adjust" | "movements" | "deactivate";
   product: Product;
 };
-export function InventoryView({ data, shop }: { data: InventoryData; shop: Shop }) {
+export function InventoryView({
+  data,
+  shop,
+  userId,
+}: {
+  data: InventoryData;
+  shop: Shop;
+  userId: string;
+}) {
   const t = useT();
   const [search, setSearch] = useState(data.filters.search);
   const [dialog, setDialog] = useState<ProductDialog | null>(null);
@@ -58,9 +67,7 @@ export function InventoryView({ data, shop }: { data: InventoryData; shop: Shop 
   const [success, setSuccess] = useState<string | null>(null);
   const update = useQueryFilters();
   const photoIds = data.products.rows.map((p) => p.id).join(",");
-  const photos = useRemote<{ photos: { product_id: string; version: string }[] }>(
-    photoIds ? `/api/products/photo-versions?ids=${encodeURIComponent(photoIds)}` : null,
-  );
+  const photos = usePhotoVersions(userId, shop.id, photoIds);
   const photoVersions = new Map((photos.data?.photos ?? []).map((p) => [p.product_id, p.version]));
   useEffect(() => {
     setSearch(data.filters.search);
@@ -106,6 +113,15 @@ export function InventoryView({ data, shop }: { data: InventoryData; shop: Shop 
   };
   return (
     <>
+      {photos.error && (
+        <div role="status">
+          <Notice tone="warning">
+            {photos.denied
+              ? t("Photo access changed. Refresh the page or sign in again.")
+              : t("Photo status unavailable. Displayed photos may be out of date.")}
+          </Notice>
+        </div>
+      )}
       <PageHeading
         title={t("Inventory")}
         subtitle={t("Your products, stock levels, and everyday stock movements.")}
@@ -328,11 +344,13 @@ export function InventoryView({ data, shop }: { data: InventoryData; shop: Shop 
                         className="product-name-button"
                         onClick={() => setDialog({ mode: "card", product })}
                       >
-                        <span className="product-thumbnail" aria-hidden="true">
+                        <span className="product-thumbnail">
                           <ProductPhoto
                             productId={product.id}
                             name={product.name}
                             version={photoVersions.get(product.id)}
+                            retryToken={photos.revision}
+                            onPhotoError={photos.photoError}
                           />
                         </span>
                         <span>
@@ -464,12 +482,17 @@ export function InventoryView({ data, shop }: { data: InventoryData; shop: Shop 
       )}
       {dialog?.mode === "card" && (
         <ProductCard
+          key={JSON.stringify([userId, shop.id, dialog.product.id])}
           product={dialog.product}
           shop={shop}
           version={photoVersions.get(dialog.product.id)}
           photoLoading={photos.loading}
           photoError={Boolean(photos.error)}
+          photoDenied={photos.denied}
+          photoRevision={photos.revision}
+          onPhotoError={photos.photoError}
           onPhotoSaved={photos.reload}
+          onPhotoRetry={photos.reload}
           onMovements={() => setCardHistoryOpen(true)}
           onClose={() => {
             setCardHistoryOpen(false);

@@ -14,6 +14,7 @@ import { unitCost } from "./format";
 import {
   PhotoField,
   photoErrorKey,
+  photoSavedMessage,
   preparePhoto,
   uploadPhoto,
   type PhotoAttempt,
@@ -69,8 +70,15 @@ export function ProductEditor({
     setPhotoBusy(true);
     setPhotoError(null);
     try {
-      await uploadPhoto(attempt.current);
-      onSuccess(sourceMessage("{v0} added to inventory.", { v0: saved.current.name }));
+      const uploaded = await uploadPhoto(attempt.current);
+      onSuccess(
+        sourceMessage(
+          uploaded.current !== attempt.current.requestId || uploaded.cleanup === "pending"
+            ? photoSavedMessage(uploaded, attempt.current.requestId)
+            : "{v0} added to inventory.",
+          { v0: saved.current.name },
+        ),
+      );
     } catch (caught) {
       setPhotoError(sourceMessage(photoErrorKey(caught)));
     } finally {
@@ -133,8 +141,15 @@ export function ProductEditor({
         bytes: prepared,
       };
       try {
-        await uploadPhoto(attempt.current);
-        onSuccess(sourceMessage("{v0} added to inventory.", { v0: input.name }));
+        const uploaded = await uploadPhoto(attempt.current);
+        onSuccess(
+          sourceMessage(
+            uploaded.current !== attempt.current.requestId || uploaded.cleanup === "pending"
+              ? photoSavedMessage(uploaded, attempt.current.requestId)
+              : "{v0} added to inventory.",
+            { v0: input.name },
+          ),
+        );
       } catch (caught) {
         setPhotoError(sourceMessage(photoErrorKey(caught)));
       } finally {

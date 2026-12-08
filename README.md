@@ -6,7 +6,7 @@ A focused POS and inventory workspace for a small retail shop. Register products
 
 ## Status
 
-Pre-production MVP. The source passes its local automated checks (see docs/verification.md). Cloud staging verification against a real Supabase project is in progress, and no production deployment exists yet. Without public Supabase configuration the application intentionally displays a setup screen, not invented shop metrics.
+Pre-production MVP. This revision is a local R2 application candidate, not a release or proof of hosted end-to-end behavior. According to the owner, the selected hosted database has the combined R2 migration installed and legacy photo migrations 0004–0008 remain unapplied. Keep Supabase GitHub deployment disabled: the tracked historical migration directory is not the hosted R2 upgrade path. Verify state through authorized read-only review before any change. Without required Supabase configuration the application intentionally displays a setup screen, not invented shop metrics. See docs/r2-transition-status.md.
 
 Before real shop records are entered, complete the staging acceptance gates in docs/testing.md.
 
@@ -36,24 +36,17 @@ Set these values in .env.local or your deployment provider's protected environme
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | NEXT_PUBLIC_SUPABASE_URL             | Your Supabase project URL. HTTPS in production.                                                                                                   |
 | NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY | The project's public publishable key, never a secret/service-role key. A legacy anon JWT key is also supported via NEXT_PUBLIC_SUPABASE_ANON_KEY. |
+| NEXT_PUBLIC_EXPECTED_SUPABASE_ORIGIN | Independently configured browser build-time origin pin for the selected Supabase project.                                                         |
+| SUPABASE_EXPECTED_ORIGIN             | Independently protected server-only origin pin; it must match the project URL.                                                                    |
 | APP_URL                              | Exact public origin, such as http://localhost:3000 locally or https://shop.example in production. Required for production mutation origin checks. |
 
 No service-role key or database password is used by the web app. Build-time checks reject secret/service-role values before either public key variable can be bundled. Never add one to a NEXT_PUBLIC variable or commit any environment file. Do not paste credentials into chat.
 
-### Apply the database migration
+### Database migration safety
 
-Use a fresh Supabase project. The migration expects the standard auth schema and anon/authenticated roles provided by Supabase. It installs public business tables, the private helper schema pos_private, RLS policies, indexes, views, RPCs, and immutable-history triggers. It inserts no production shop, product, or sale records.
+The owner reports that core migrations 0001–0003 and one combined R2 migration are installed on the selected hosted database; legacy Supabase Storage migrations 0004–0008 are **unapplied** there. This local curation did not independently query hosted history. Provider history may use generated versions: verify actual names and contents before proposing changes.
 
-With the Supabase CLI installed and authenticated on your machine:
-
-```sh
-supabase link --project-ref YOUR_PROJECT_REF
-supabase db push
-```
-
-Alternatively, open the SQL Editor in the correct Supabase project and execute the files in supabase/migrations in filename order. Do not run them over an unrelated existing database. The local testing shim in tests/helpers/database.ts is not a production migration and must never be run in Supabase.
-
-For local Supabase, use supabase start and supabase db reset on an isolated development database. Reset deletes local data; do not use it on a working shop.
+**Keep Supabase GitHub automatic database deployment off.** The tracked `supabase/migrations` directory still contains historical 0004–0008; blindly re-enabling deployment, `supabase db push`, or reset can apply the wrong history. Never replay any migration against the existing hosted database. For a genuinely empty isolated database, plan and review an explicit core bootstrap separately; a safe fresh R2 installation requires a separate reviewed plan. The executable 0011–0014 components under `tests/fixtures/r2-sql` are for in-memory regression tests only, not migrations to run or relocate. See [R2 transition](docs/r2-transition-status.md).
 
 ### Configure authentication
 
@@ -112,15 +105,15 @@ The database tests exercise actual PostgreSQL SQL in PGlite, not mocked sale log
 
 Deploy as a Node 24 Next.js application (for example on Vercel or another Next-compatible Node host), not a static HTML export.
 
-1. Create a fresh isolated staging Supabase project and apply the migrations.
+1. Review [deployment guidance](docs/deployment.md) and choose an explicitly authorized, isolated staging plan. Do not automatically apply the tracked historical photo migrations.
 2. Configure authentication, SMTP, and exact redirect URLs for staging.
-3. Set the three environment values in the deployment environment. Do not expose database passwords or secret keys.
+3. Configure the required public and server-only values and independent origin pins as described in deployment guidance. Do not expose database passwords or secret keys.
 4. Run npm ci and the full checks, then npm run build. The standard start command is npm start.
 5. For a standalone Docker/node deployment, build with BUILD_STANDALONE=1 and copy .next/standalone, .next/static, and public into the expected output structure; run its server.js. See docs/deployment.md.
 6. Verify account confirmation/reset, two-user data isolation, stock/sale/return/credit flows, CSV downloads, the optional concurrency smoke test, timezone boundaries, and a restore drill.
 7. Configure backups and retention before using live records. See docs/backup-restore.md.
 
-No hosting, domain, cloud project, or external repository was created by this local implementation. Deploying to a chosen destination requires that account/project to be connected or configured.
+Hosted resources already exist; this local overlay performs no hosted change. Any deployment requires separate owner approval and verification of the selected destination.
 
 ## Project map
 
@@ -142,6 +135,6 @@ The app requires network access to its database; offline checkout/synchronizatio
 
 ## Security review revision
 
-Apply all three migrations in filename order. If the first two were already applied to an isolated project, apply 202610280003_locking_and_membership_revocation.sql before deploying this revision. It preserves data while adding active membership state and consistent mixed-return locks.
+Core migrations 0001–0003 contain the original security-review revision. Do not replay them on an existing database; verify its state and follow the migration safety guidance above.
 
 Returns lock all referenced product rows, including items not restocked, before their foreign-key inserts. Staff can be offboarded without deleting their historical membership: an active-owner-only revoke_staff RPC appends an audit record, RLS immediately denies subsequent shop access, and the application shows a dedicated revoked-access screen. Self-service staff invitation/administration UI remains excluded; see docs/staff-access.md.

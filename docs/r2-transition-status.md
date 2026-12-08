@@ -1,16 +1,29 @@
 # Verdant POS: R2 photo transition
 
-Status: **in progress**. This document is a public handoff, not a claim that R2 photos are implemented or deployed. Verify the latest source, provider configuration and owner instructions before making changes. Never put credentials, private object URLs or undisclosed security details in this public repository.
+Status: **local application candidate; hosted combined R2 schema installed per owner**. This does not establish that the candidate application is deployed or verified end-to-end. Verify the latest source, provider configuration and owner instructions before making changes. Never put credentials, private object URLs or undisclosed security details in this public repository.
 
-Latest checkpoint (November 10): the selected bucket passed an authenticated access check. With the owner’s approval, its public r2.dev endpoint was disabled and the provider reported no custom domains or objects on the first listing. This does not independently rule out other sharing paths, writers or future changes. Upload, download and replacement are integrated and tested in a local fixture, but **not deployed or verified end-to-end with the real provider**. Live database changes, service identity, server-side configuration, permissions, capacity and controlled provider checks remain open. The Supabase project contains real shop data; never use it as disposable test data.
+The owner reports that a combined R2 migration is installed in the selected hosted database; legacy Supabase Storage migrations 0004–0008 remain unapplied. This local curation did not independently inspect hosted history. Upload, download, replacement and narrowly scoped cleanup are exercised in local fixtures; this is not proof of deployed application behavior. Verify the current identity, server-side configuration, permissions, capacity and provider state through authorized review. The Supabase project contains real shop data; never use it as disposable test data.
 
 ## Current situation
 
 Verdant is a non-AI, multi-shop point-of-sale app. A fresh Supabase project has been selected after the prior organization became unavailable; the owner did not request data recovery. The live website was reconnected to the new project and core migrations 0001–0003 were applied. Confirm the actual current state through authorized access; migration history may use provider-generated version identifiers with original filenames recorded as names.
 
-The historical photo backend in this repository stores bytes in Supabase Storage. On the new project its photo schema and bucket have **not** been installed. Product photos are temporarily unavailable. Do not claim that photo replacement or old-file cleanup works on R2 yet. The owner selected an existing Cloudflare R2 bucket and wants no new Supabase project. Obtain the exact selected resource through private project context or the owner; never guess or choose another bucket.
+The tracked historical photo migrations target Supabase Storage, not the installed R2 schema. Do not claim that photo replacement or old-file cleanup works on hosted R2 solely from local tests. The owner selected an existing Cloudflare R2 bucket and wants no new Supabase project. Obtain the exact selected resource through private project context or the owner; never guess or choose another bucket.
 
 The email confirmation and recovery screens were changed, but the existing Supabase built-in sender imposes a low email limit. The provider rejected editing its templates on the free default sender. Recovery requires a compatible template and remains blocked until the owner approves a suitable email provider or another eligible configuration. No real email flow was certified by the isolated fixture tests.
+
+## Migration documentation and deployment safety
+
+Keep Supabase GitHub automatic database deployment **off**. Re-enabling it with the tracked historical 0004–0008 present could apply an incompatible legacy photo path; never use a blind migration push or reset against the selected database. Do not replay the installed combined migration. Provider-generated history identifiers may differ from filenames; confirm schema and history through authorized review before proposing changes.
+
+The R2 candidate component sequence is documented here for context:
+
+- **0011 — photo foundation:** R2 photo metadata, request and version workflow, machine boundary, and capacity/cleanup foundations.
+- **0012 — machine gate:** narrows machine-mediated photo-attempt registration and metadata access.
+- **0013 — registration fence:** records a fence for delayed or abandoned photo-attempt registration.
+- **0014 — cleanup discovery:** enables discovery of a user's pending logical cleanup receipts.
+
+No 0011–0014 executable migration is placed in `supabase/migrations`. Component SQL copies exist only as isolated PGlite test fixtures in `tests/fixtures/r2-sql`; never execute them against hosted or persistent databases. They are not the provider-specific combined migration and do not prove its contents or equivalence. A new database requires a separately reviewed bootstrap and recovery plan, not these test inputs.
 
 ## Intended architecture
 

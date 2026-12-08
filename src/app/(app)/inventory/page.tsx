@@ -10,6 +10,13 @@ export default async function InventoryPage({
 }: {
   searchParams: Promise<SearchParams>;
 }) {
-  const { shop } = await requireShop();
-  return <InventoryView data={await getInventory(await searchParams)} shop={shop} />;
+  const { shop, user } = await requireShop();
+  return (
+    <InventoryView
+      key={`${user.id}:${shop.id}`}
+      data={await getInventory(await searchParams)}
+      shop={shop}
+      userId={user.id}
+    />
+  );
 }

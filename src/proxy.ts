@@ -1,6 +1,7 @@
+import { supabaseSafeFetch } from "@/lib/supabase/transport";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { getSupabaseConfig } from "@/lib/env";
+import { getServerSupabaseConfig } from "@/lib/supabase/server-config";
 import { authCookiesSecure } from "@/lib/auth-cookie-options";
 
 export async function proxy(request: NextRequest) {
@@ -13,10 +14,11 @@ export async function proxy(request: NextRequest) {
     response.headers.set("Referrer-Policy", "no-referrer");
     return response;
   }
-  const config = getSupabaseConfig();
+  const config = getServerSupabaseConfig();
   if (!config) return NextResponse.next({ request });
   let response = NextResponse.next({ request });
   const supabase = createServerClient(config.url, config.key, {
+    global: { fetch: supabaseSafeFetch(config.url) },
     cookieOptions: { secure: authCookiesSecure(process.env.APP_URL || request.nextUrl.origin) },
     cookies: {
       getAll() {

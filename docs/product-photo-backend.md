@@ -1,6 +1,6 @@
 # Product photo backend
 
-Apply photo migrations 0004 through 0008 in order before enabling photo UI. For hosted photo reads, set server-only SUPABASE_STORAGE_LEGACY_ANON_KEY to the same project’s public legacy anonymous key and SUPABASE_STORAGE_S3_REGION to the project region. Never use a service-role or secret key. Local loopback fixtures use a Storage double and do not need S3 configuration. Existing product queries and product columns are unchanged; an older database still serves the pre-existing inventory/product features. Photo endpoints return 503 if photo schema is not installed. No deployment or hosted testing was performed.
+**Historical Supabase Storage design and QA record, not the current R2 deployment instructions.** The owner reports the hosted combined R2 migration is installed and legacy photo migrations 0004–0008 remain unapplied. Do not apply those files to the selected database; keep Supabase GitHub deployment off. The current local R2 candidate, configuration, and limitations are described in [R2 transition](r2-transition-status.md) and [deployment](deployment.md). Earlier Storage-specific behavior below is retained as historical context, not a claim about the R2 candidate.
 
 ## UI contract
 

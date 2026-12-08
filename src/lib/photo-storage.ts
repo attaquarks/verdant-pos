@@ -1,7 +1,8 @@
 import "server-only";
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getSupabaseConfig } from "@/lib/env";
+import { PinnedStorageHandler } from "@/lib/supabase/storage-transport";
+import { getServerSupabaseConfig } from "@/lib/supabase/server-config";
 import { AppError } from "@/lib/errors";
 import { PHOTO_BUCKET, PHOTO_MAX_BYTES } from "@/lib/product-photos";
 
@@ -10,7 +11,7 @@ import { PHOTO_BUCKET, PHOTO_MAX_BYTES } from "@/lib/product-photos";
  * for authorization: callers first run requireApiContext/getUser and RLS.
  */
 export async function readPhotoObject(supabase: SupabaseClient, path: string): Promise<Buffer> {
-  const config = getSupabaseConfig();
+  const config = getServerSupabaseConfig();
   if (!config) throw new AppError("Photo service unavailable.", 503);
   const endpoint = new URL(config.url);
   // The loopback fixture is a test-only Storage double, not a hosted Supabase claim.
@@ -46,6 +47,7 @@ export async function readPhotoObject(supabase: SupabaseClient, path: string): P
   if (session.error || !token) throw new AppError("Sign in to continue.", 401);
   const s3 = new S3Client({
     endpoint: `${endpoint.origin}/storage/v1/s3`,
+    requestHandler: new PinnedStorageHandler(config.url),
     region,
     forcePathStyle: true,
     maxAttempts: 2,

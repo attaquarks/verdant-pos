@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Package } from "lucide-react";
+import { useState } from "react";
+import { AlertTriangle, Package } from "lucide-react";
 import { useT } from "./preferences";
 
 const OUTPUT_LIMIT = 2 * 1024 * 1024;
@@ -52,7 +52,23 @@ export async function preparePhoto(file: File): Promise<Blob> {
 }
 
 /** Preserve this object after a lost response and retry it without changing bytes or UUID. */
-export async function uploadPhoto(attempt: PhotoAttempt): Promise<string> {
+export type PhotoUploadResult = {
+  current: string | null;
+  cleanup: "none" | "pending" | "accepted";
+};
+/** Distinguish an idempotent replay from the photo currently displayed. */
+export function photoSavedMessage(result: PhotoUploadResult, requestId: string) {
+  if (result.current !== requestId) {
+    return result.cleanup === "pending"
+      ? "Earlier photo saved; a newer photo is current. Previous photo cleanup pending."
+      : "Earlier photo saved; a newer photo is current.";
+  }
+  return result.cleanup === "pending"
+    ? "Photo saved; previous photo cleanup pending."
+    : "Photo saved.";
+}
+
+export async function uploadPhoto(attempt: PhotoAttempt): Promise<PhotoUploadResult> {
   let response: Response;
   try {
     response = await fetch(`/api/products/${encodeURIComponent(attempt.productId)}/photo`, {
@@ -76,10 +92,55 @@ export async function uploadPhoto(attempt: PhotoAttempt): Promise<string> {
   } catch {
     throw new PhotoUploadError(503);
   }
-  const result = body as { ok?: boolean; product_id?: string; version?: string };
+  const result = body as {
+    ok?: boolean;
+    product_id?: string;
+    version?: string;
+    current_version?: string | null;
+    cleanup?: "none" | "pending" | "accepted";
+  };
   if (!result.ok || result.product_id !== attempt.productId || result.version !== attempt.requestId)
     throw new PhotoUploadError(503);
-  return result.version;
+  if (
+    (result.current_version !== null && typeof result.current_version !== "string") ||
+    !["none", "pending", "accepted"].includes(result.cleanup ?? "")
+  )
+    throw new PhotoUploadError(503);
+  return { current: result.current_version, cleanup: result.cleanup! };
+}
+
+/** Logical receipts only; failures are distinct from an empty queue. */
+export async function pendingPhotoCleanup(productId: string): Promise<string[]> {
+  const response = await fetch(`/api/products/${encodeURIComponent(productId)}/photo/cleanup`, {
+    credentials: "same-origin",
+    cache: "no-store",
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!response.ok) throw new Error("Cleanup status unavailable");
+  const body = await response.json();
+  if (
+    !Array.isArray(body.requests) ||
+    !body.requests.every((id: unknown) => typeof id === "string")
+  )
+    throw new Error("Cleanup status unavailable");
+  return body.requests;
+}
+
+/** Retry only the original receipt: never send a physical key or actor ID. */
+export async function retryPhotoCleanup(productId: string, requestId: string): Promise<boolean> {
+  try {
+    const response = await fetch(`/api/products/${encodeURIComponent(productId)}/photo`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "X-Photo-Request-Id": requestId },
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!response.ok) return false;
+    const result = await response.json();
+    return result.ok === true && (result.cleanup === "accepted" || result.cleanup === "none");
+  } catch {
+    return false;
+  }
 }
 
 export function photoErrorKey(
@@ -102,26 +163,44 @@ export function ProductPhoto({
   productId,
   name,
   version,
+  retryToken = 0,
+  onPhotoError,
   size = "thumbnail",
 }: {
   productId: string;
   name: string;
   version?: string | null;
+  retryToken?: number;
+  onPhotoError?: (productId: string, version: string) => void;
   size?: "thumbnail" | "card";
 }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [productId, version]);
-  if (!version || failed)
+  const t = useT();
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!version)
     return <Package size={size === "card" ? 48 : 19} strokeWidth={1.5} aria-hidden="true" />;
+  const key = JSON.stringify([productId, version, retryToken]);
+  if (failed === key)
+    return (
+      <>
+        <AlertTriangle size={size === "card" ? 36 : 19} strokeWidth={1.5} aria-hidden="true" />
+        {size === "thumbnail" && <span className="sr-only">{t("Photo could not be loaded.")}</span>}
+      </>
+    );
+  const url = `/api/products/${encodeURIComponent(productId)}/photo?v=${encodeURIComponent(version)}`;
+  // Never keep a decoded older version on screen while a replacement is unresolved.
   return (
     // Private same-origin image route rechecks authorization; optimizer caching could bypass it.
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={`/api/products/${encodeURIComponent(productId)}/photo?v=${encodeURIComponent(version)}`}
+      key={key}
+      src={url}
       alt={size === "card" ? name : ""}
-      loading="lazy"
+      loading={size === "card" ? "eager" : "lazy"}
       className={`product-photo product-photo--${size}`}
-      onError={() => setFailed(true)}
+      onError={() => {
+        setFailed(key);
+        onPhotoError?.(productId, version);
+      }}
     />
   );
 }

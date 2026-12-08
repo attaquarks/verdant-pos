@@ -17,7 +17,7 @@ export interface RpcResult {
 export const requestId = () => randomUUID();
 
 /** Real PostgreSQL engine in memory, not a mocked repository or mocked RPC. */
-export async function createDatabase(): Promise<PGlite> {
+export async function createDatabase(options: { coreOnly?: boolean } = {}): Promise<PGlite> {
   const db = new PGlite();
   await db.exec(`
     create role anon nologin noinherit nobypassrls;
@@ -51,9 +51,18 @@ export async function createDatabase(): Promise<PGlite> {
     grant select,insert,update,delete on storage.objects to anon,authenticated;
   `);
   const migrations = fileURLToPath(new URL("../../supabase/migrations/", import.meta.url));
-  const files = (await readdir(migrations)).filter((name) => name.endsWith(".sql")).sort();
+  const files = (await readdir(migrations))
+    .filter(
+      (name) => name.endsWith(".sql") && (!options.coreOnly || /^20261028000[1-3]_/.test(name)),
+    )
+    .sort();
   if (!files.length) throw new Error("No migrations found on disk");
   for (const name of files) await db.exec(await readFile(`${migrations}/${name}`, "utf8"));
+  if (!options.coreOnly) {
+    const fixtures = fileURLToPath(new URL("../fixtures/r2-sql/", import.meta.url));
+    const r2Files = (await readdir(fixtures)).filter((name) => name.endsWith(".sql")).sort();
+    for (const name of r2Files) await db.exec(await readFile(`${fixtures}/${name}`, "utf8"));
+  }
   return db;
 }
 
@@ -84,7 +93,7 @@ export async function rpc<T = RpcResult>(
   name: string,
   args: unknown[],
 ): Promise<T> {
-  if (!/^[a-z_]+$/.test(name)) throw new Error("Unsafe test RPC name");
+  if (!/^[a-z_][a-z_0-9]*$/.test(name)) throw new Error("Unsafe test RPC name");
   const values = args.map((value) =>
     typeof value === "object" && value !== null ? JSON.stringify(value) : value,
   );

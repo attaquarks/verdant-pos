@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AuthView } from "@/components/auth-view";
-import { isSupabaseConfigured } from "@/lib/env";
+import { isServerSupabaseConfigured } from "@/lib/supabase/server-config";
 
 export const metadata: Metadata = { title: "Sign in" };
 export default function LoginPage() {
-  if (!isSupabaseConfigured()) redirect("/setup");
+  if (!isServerSupabaseConfigured()) redirect("/setup");
   return <AuthView mode="login" />;
 }
