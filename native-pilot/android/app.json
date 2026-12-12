@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "Verdant POS Cloud Pilot",
+    "slug": "verdant-pos-cloud-pilot",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "platforms": ["android"],
+    "android": {
+      "package": "com.verdantpos.cloudpilot.android",
+      "allowBackup": false
+    },
+    "updates": { "enabled": false }
+  }
+}

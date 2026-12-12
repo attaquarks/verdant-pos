@@ -1,0 +1,818 @@
+diff --git a/prototypes/native/ARCHITECTURE.md b/prototypes/native/ARCHITECTURE.md
+new file mode 100644
+index 0000000..663eefe
+--- /dev/null
++++ b/prototypes/native/ARCHITECTURE.md
+@@ -0,0 +1,58 @@
++# Verdant POS — desktop and Android proof of concept
++
++**Decision to validate:** Windows-first desktop shell with **Tauri 2 + React + TypeScript + Vite**, and Android-first mobile with **Expo + React Native + TypeScript**. The earlier installable web app (PWA) is a reference or fallback, not a substitute for native packaging. This spike is not an installer, APK, production API or deployment.
++
++## 1. Why these tools
++
++| Option                   | Verdant decision                                                                                                                                                                                                                                                                                                                 |
++| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
++| **Tauri + React + Vite** | First Windows candidate. Tauri is a desktop shell with a Rust side for native operations; React renders the UI; Vite builds the desktop assets. Bundle local assets, start with no native privileges, then add specific capabilities for hardware. No local server, database, Python or Go runtime needed for the first release. |
++| **Pure Rust UI**         | Not the first choice. It would replace the React UI rather than let us reuse TypeScript contracts and proven web patterns. Use Rust narrowly for OS interfaces when needed.                                                                                                                                                      |
++| **Python / PySide**      | Viable for a Python team or a specific driver or library, but no such need exists here. It would add a separate UI and distribution stack.                                                                                                                                                                                       |
++| **Go / Wails**           | Credible alternative if the team already maintains Go or if a hardware library dictates it. It offers no demonstrated advantage for the first POS slice.                                                                                                                                                                         |
++| **Electron + React**     | Fallback if a critical Windows printer or scanner path is incompatible with WebView2/Tauri or needs a proven Electron integration. It bundles Chromium/Node; test the operational trade-off rather than assuming it is needed.                                                                                                   |
++| **Expo + React Native**  | First native Android candidate. Use the platform photo picker and camera only as needed. Share plain TypeScript, not DOM components or `.css` from Next.js/Vite. If a needed library is not in Expo Go, use a development build.                                                                                                 |
++
++Do not static-export the existing Next.js website and expect cookies, server-rendered pages or API handlers to work inside Tauri. Keep Next.js deployed as the server. Tauri runs bundled assets; no remote-content access to the native bridge. Vercel can continue to host Next.js, subject to eligible hosting terms. Expo Android builds are built locally with Android tooling or by EAS; Vercel is not the APK builder. Hosting an Expo **web** build there is a separate option we do not need. Do not open paid plans, enroll stores, or change hosting just to run the proof.
++
++## 2. System design
++
++```text
++Next.js web ── existing cookie/session routes ────────────────┐
++Windows Tauri + Vite/React ── user bearer + HTTPS ──┐          │
++Android Expo/React Native ── user bearer + HTTPS ──┴ API v1 ──┼─ existing Next.js rules
++                                                            ├─ Supabase Auth + Postgres/RLS
++                                                            │  one ledger and stock transaction
++                                                            └─ private Cloudflare R2 (server only)
++```
++
++- Native users sign into the same Supabase project with the publishable key and their ordinary account. Per request the server verifies the access token, reads active membership, and derives shop scope server-side. No native client chooses the shop via an arbitrary request field. Keep web cookie/origin checks separate from strict bearer-only native endpoints. No fallback between credential types, broad CORS, redirects carrying auth, or direct R2 access. For the packaged desktop candidate, test a narrow fixed-origin networking and secure token design (e.g. restricted Rust commands, not a generic HTTP or filesystem bridge). For mobile, start with memory-only sessions in the spike; evaluate storing the refresh credential in Expo SecureStore for the device pilot. On Windows use OS-protected credential storage if session persistence is needed. Never store user passwords, server admin credentials or R2 keys in either app. Revalidate on resume; hide account data immediately on sign-out, access denial or account change even if server-side sign-out must retry.
++- Web and native requests share the same database RPC for a sale. Keep one `request_id` with the same payload for retry after an ambiguous response. Confirm on the server before showing a completed sale. Production retry through process restart needs a separately reviewed, minimally scoped pending attempt or status lookup; the spike tests retry in one session only. No offline sales, no sync ledger, and no background queue.
++- Share TypeScript API types, decimal string conventions, validation, translations and design tokens. React DOM for desktop, React Native for Android, existing Next.js rendering for web. Preserve the four dashboard tasks, Urdu/RTL and night mode. Desktop and Android get different input layouts where useful, not separate POS business rules.
++- Proposed next versioned API work: formal contract/response schemas, catalog pagination, narrowly scoped photo-version refresh, bounded image upload through the same server checks, rate limits and safe errors. Test production token/host/origin behavior before publishing anything. First prototype accepts only the loopback fixture and is intentionally unavailable in hosted environments.
++
++## 3. Private image cache: starting settings
++
++| Layer                  | Starting policy                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
++| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
++| R2 + API               | Private R2, no public object URLs or CDN/browser persistence; return `Cache-Control: private, no-store` and the versioned image. Existing server authorization and conditional replacement remain authoritative. No separate remove-photo button.                                                                                                                                                                                                                                                                                                                   |
++| Device private photos  | Memory only. Maximum **8 MiB compressed photo bytes**, **2 MiB per entry**, **120 seconds** for reuse, least-recently-used eviction. Key by `user + shop + product + version`. These are starting limits, not measured optimums or caps on decoded GPU memory. Keep the visible list small and test decoded memory on a low-end phone.                                                                                                                                                                                                                              |
++| Reuse and invalidation | Verify active membership and current version online **before reusing bytes**, including on foreground. On network/auth failure do not display warmed photos or fall back to a stale version. Immediately clear visible images and discard/abort old work on sign-out, shop/account switch, or revocation when detected; drop the predecessor on version change. For the pilot, clear/hide private media on background and consider suppressing switcher snapshots. A server cannot erase pixels already delivered or revoke a device instantly while it is offline. |
++| Expo                   | Explicitly set `expo-image` cache to `'none'` when using an app-owned authorized image buffer, or choose one bounded memory design, not both; do not let the native default disk cache decide. Check rendering, backgrounding and privacy on a real phone. No disk cache in v1.                                                                                                                                                                                                                                                                                     |
++| Public icons/fonts     | Safe to bundle with clients and cache independently of the signed-in shop.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
++
++The sample client refreshes the catalog before each photo lookup for clarity. Use a compact batched scope/version request before broadening the real client; measure request counts and latency instead of lengthening the photo TTL blindly. The example is intentionally a one-visible-photo client. Device UI still needs to release rendered image surfaces and clear them on background/denial; byte-array eviction alone does not clear pixels already rendered.
++
++## 4. What this proof exercises
++
++Use the existing Playwright fixture (local Next.js, synthetic Auth/S3 endpoints, real migration/RLS and transactions via PGlite). Two independent bearer client instances stand in for Windows and Android; a normal web browser supplies and then replaces the test image. This exercises the server/auth/data seam and a working shared fetch/cache module, not Tauri’s Windows runtime, Expo’s Android networking, or Cloudflare/Supabase services. No real account, host, database or bucket is used. The photo read path and sale helper are shared with the existing web route in this local copy.
++
++Expected evidence: desktop submits a sale and identical retry; Android reads stock **10 → 8**, with precisely one new sale/payment/stock movement/cashbook record. Android receives private WebP, reuses a warm copy only after online revalidation, fetches again after TTL, and sees the replacement rather than the old image. Another shop cannot read it; the original staff token loses access and the warmed cache is purged immediately when a request detects revocation. Existing web sale and replacement regressions run alongside the spike.
++
++## 5. Real-device gate before choosing the final stack
++
++1. **Android first:** build an internal Expo development APK for an isolated fixture/staging endpoint; open on a representative low-end phone. Run cold sign-in, catalog, photo picker/replace, one sale, network interruption and retry, screen lock/resume, sign-out and revocation. Verify no private photo file remains on disk and the UI shows Urdu/RTL and night mode correctly. Native photo upload is not implemented in this proof.
++2. **Windows next:** build a Tauri test installer on Windows and test WebView2, same sale/stock results, keyboard focus, input from a keyboard-mode scanner and safe update/uninstall. If direct receipt printing is required, test with the actual printer/driver before selecting Tauri vs. Electron; printing is not part of this proof.
++3. Only then extend the rest of the POS. Treat signed production builds, release channels, eligible hosting, and offline selling as separate decisions. Do not redeploy the live web app from this spike.
++
++Sources: [Tauri with Vite](https://v2.tauri.app/start/frontend/vite/) · [Tauri with Next.js](https://v2.tauri.app/start/frontend/nextjs/) · [Tauri capabilities](https://v2.tauri.app/security/capabilities/) · [Expo builds](https://docs.expo.dev/build/introduction/) · [Expo web hosting](https://docs.expo.dev/distribution/publishing-websites/) · [Expo Image caching](https://docs.expo.dev/versions/latest/sdk/image/#caching-images) · [Expo SecureStore](https://docs.expo.dev/versions/latest/sdk/securestore/) · [Supabase Auth for React Native](https://supabase.com/docs/guides/auth/quickstarts/react-native).
+diff --git a/prototypes/native/client.ts b/prototypes/native/client.ts
+new file mode 100644
+index 0000000..6e3c865
+--- /dev/null
++++ b/prototypes/native/client.ts
+@@ -0,0 +1,122 @@
++// Fixture-only transport spike. This cannot send credentials to a hosted origin.
++const API = "http://127.0.0.1:3000/api/native/v1";
++const MiB = 1024 * 1024;
++const TTL = 120_000;
++type Row = { id: string; name: string; stock: string; price: string; version: string | null };
++type Catalog = { user: string; shop: string; items: Row[] };
++type Entry = { expires: number; bytes: Uint8Array };
++export class ApiError extends Error {
++  constructor(readonly status: number) {
++    super(`Request returned ${status}`);
++  }
++}
++export function openClient(fetcher: typeof fetch = fetch, clock = () => Date.now()) {
++  let token: string | undefined;
++  let generation = 0;
++  let sequence = 0;
++  let controller = new AbortController();
++  const cache = new Map<string, Entry>();
++  let bytesInCache = 0;
++  let photoRequests = 0;
++  function evict(key: string) {
++    const entry = cache.get(key);
++    if (entry) bytesInCache -= entry.bytes.byteLength;
++    cache.delete(key);
++  }
++  function begin(nextToken?: string) {
++    controller.abort();
++    controller = new AbortController();
++    token = nextToken;
++    generation++;
++    cache.clear();
++    bytesInCache = 0;
++  }
++  function current(snapshot: number) {
++    if (generation !== snapshot) throw new Error("Session changed before the response arrived.");
++  }
++  async function call(route: string, init: RequestInit = {}) {
++    const snapshot = generation;
++    if (!token) throw new ApiError(401);
++    const headers = new Headers(init.headers);
++    headers.set("Authorization", `Bearer ${token}`);
++    const response = await fetcher(`${API}${route}`, {
++      ...init,
++      headers,
++      signal: controller.signal,
++      cache: "no-store",
++      credentials: "omit",
++      redirect: "error",
++    });
++    current(snapshot);
++    if (response.status === 401 || response.status === 403) begin();
++    if (!response.ok) throw new ApiError(response.status);
++    return response;
++  }
++  async function catalog(): Promise<Catalog> {
++    const g = generation;
++    const result = (await (await call("/catalog")).json()) as Catalog;
++    current(g);
++    return result;
++  }
++  async function photo(product: string) {
++    const g = generation,
++      order = ++sequence;
++    if (!/^[\da-f-]{36}$/i.test(product)) throw new Error("Invalid product ID.");
++    // Re-check active scope and current version before every display, even a hit.
++    // Single visible photo in this spike; only the latest request may be applied.
++    const live = await catalog();
++    current(g);
++    if (order !== sequence) throw new Error("Photo request superseded.");
++    const prefix = `${live.user}/${live.shop}/${product}/`;
++    const ver = live.items.find((row) => row.id === product)?.version;
++    const key = `${prefix}${ver}`;
++    for (const [k, v] of cache)
++      if (v.expires <= clock() || (k.startsWith(prefix) && k !== key)) evict(k);
++    if (!ver) return null;
++    const entry = cache.get(key);
++    if (entry) {
++      cache.delete(key);
++      cache.set(key, entry);
++      return entry.bytes.slice();
++    }
++    photoRequests++;
++    let response: Response;
++    try {
++      response = await call(`/photos/${product}?v=${encodeURIComponent(ver)}`);
++    } catch (error) {
++      if (error instanceof ApiError && [404, 409].includes(error.status)) evict(key);
++      throw error;
++    }
++    if (!/^image\/webp\b/i.test(response.headers.get("content-type") ?? ""))
++      throw new Error("Unexpected photo format.");
++    const photo = new Uint8Array(await response.arrayBuffer());
++    current(g);
++    if (order !== sequence) throw new Error("Photo request superseded.");
++    if (photo.byteLength && photo.byteLength <= 2 * MiB) {
++      while (cache.size && bytesInCache + photo.byteLength > 8 * MiB)
++        evict(cache.keys().next().value!);
++      cache.set(key, { bytes: photo, expires: clock() + TTL });
++      bytesInCache += photo.byteLength;
++    }
++    return photo.slice();
++  }
++  async function sale(unchangedAttempt: Readonly<object>) {
++    const snapshot = generation;
++    const result = await (
++      await call("/sales", {
++        method: "POST",
++        headers: { "Content-Type": "application/json" },
++        body: JSON.stringify(unchangedAttempt),
++      })
++    ).json();
++    current(snapshot);
++    return result;
++  }
++  return {
++    begin,
++    catalog,
++    photo,
++    sale,
++    stats: () => ({ photoRequests, bytesInCache, entries: cache.size }),
++  };
++}
+diff --git a/src/app/api/actions/[action]/route.ts b/src/app/api/actions/[action]/route.ts
+index c06a9be..2c64806 100644
+--- a/src/app/api/actions/[action]/route.ts
++++ b/src/app/api/actions/[action]/route.ts
+@@ -1,3 +1,4 @@
++import { postValidatedSale } from "@/lib/post-validated-sale";
+ import { requireApiContext } from "@/lib/auth";
+ import { csvToProducts } from "@/lib/csv";
+ import { todayIn } from "@/lib/dates";
+@@ -29,16 +30,8 @@ export async function POST(request: Request, context: { params: Promise<{ action
+         args = { ...base, p_name: data.name };
+         break;
+       case "sale":
+-        rpc = "post_sale";
+-        args = {
+-          ...base,
+-          p_items: data.items,
+-          p_payment_method: data.payment_method,
+-          p_customer_name: data.customer_name,
+-          p_customer_contact: data.customer_contact,
+-          p_note: data.note,
+-        };
+-        break;
++        if (!shop) throw new AppError("Create a shop first.", 403);
++        return await postValidatedSale(supabase, shop.id, data);
+       case "receive":
+         rpc = "receive_stock";
+         args = {
+diff --git a/src/app/api/native/v1/catalog/route.ts b/src/app/api/native/v1/catalog/route.ts
+new file mode 100644
+index 0000000..b99364b
+--- /dev/null
++++ b/src/app/api/native/v1/catalog/route.ts
+@@ -0,0 +1,41 @@
++import { databaseError } from "@/lib/errors";
++import { errorResponse, json } from "@/lib/http";
++import { nativeFixtureContext } from "@/lib/native-spike-context";
++import { Exact } from "@/lib/money";
++
++export async function GET(request: Request) {
++  try {
++    const { supabase, shop, user } = await nativeFixtureContext(request);
++    const [products, photos] = await Promise.all([
++      supabase
++        .from("products")
++        .select("id,name,current_stock,selling_price")
++        .eq("shop_id", shop.id)
++        .eq("is_active", true)
++        .order("name")
++        .order("id")
++        .limit(25),
++      supabase
++        .from("r2_product_photos")
++        .select("product_id,version")
++        .eq("shop_id", shop.id)
++        .limit(200),
++    ]);
++    const error = products.error ?? photos.error;
++    if (error) throw databaseError(error);
++    const versions = new Map((photos.data ?? []).map((p) => [p.product_id, p.version]));
++    return json({
++      user: user.id,
++      shop: shop.id,
++      items: (products.data ?? []).map((p) => ({
++        id: p.id,
++        name: p.name,
++        stock: new Exact(p.current_stock).toFixed(3),
++        price: new Exact(p.selling_price).toFixed(2),
++        version: versions.get(p.id) ?? null,
++      })),
++    });
++  } catch (e) {
++    return errorResponse(e);
++  }
++}
+diff --git a/src/app/api/native/v1/photos/[id]/route.ts b/src/app/api/native/v1/photos/[id]/route.ts
+new file mode 100644
+index 0000000..a937d96
+--- /dev/null
++++ b/src/app/api/native/v1/photos/[id]/route.ts
+@@ -0,0 +1,18 @@
++import { errorResponse } from "@/lib/http";
++import { nativeFixtureContext } from "@/lib/native-spike-context";
++import { photoUuid } from "@/lib/product-photos";
++import { noStore, servePrivatePhoto } from "@/lib/serve-private-photo";
++
++export async function GET(request: Request, params: { params: Promise<{ id: string }> }) {
++  try {
++    const context = await nativeFixtureContext(request);
++    return await servePrivatePhoto(
++      request,
++      photoUuid((await params.params).id),
++      context,
++      "Authorization",
++    );
++  } catch (e) {
++    return noStore(errorResponse(e));
++  }
++}
+diff --git a/src/app/api/native/v1/sales/route.ts b/src/app/api/native/v1/sales/route.ts
+new file mode 100644
+index 0000000..cdfa153
+--- /dev/null
++++ b/src/app/api/native/v1/sales/route.ts
+@@ -0,0 +1,18 @@
++import { AppError } from "@/lib/errors";
++import { errorResponse, readLimitedJSON } from "@/lib/http";
++import { nativeFixtureContext } from "@/lib/native-spike-context";
++import { postValidatedSale } from "@/lib/post-validated-sale";
++import { actionSchemas } from "@/lib/validation";
++
++export async function POST(request: Request) {
++  try {
++    const { supabase, shop } = await nativeFixtureContext(request);
++    if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? ""))
++      throw new AppError("Use an application/json request.", 415);
++    const parsed = actionSchemas.sale.safeParse(await readLimitedJSON(request));
++    if (!parsed.success) throw new AppError("Invalid sale.", 400);
++    return await postValidatedSale(supabase, shop.id, parsed.data);
++  } catch (e) {
++    return errorResponse(e);
++  }
++}
+diff --git a/src/app/api/products/[id]/photo/route.ts b/src/app/api/products/[id]/photo/route.ts
+index 6248db3..d828b27 100644
+--- a/src/app/api/products/[id]/photo/route.ts
++++ b/src/app/api/products/[id]/photo/route.ts
+@@ -2,40 +2,13 @@ import { requireApiContext } from "@/lib/auth";
+ import { AppError } from "@/lib/errors";
+ import { errorResponse, json } from "@/lib/http";
+ import { R2PhotoAdapter } from "@/lib/r2-photo-adapter";
+-import { readR2Photo } from "@/lib/r2-photo-objects";
++import { current, noStore, servePrivatePhoto } from "@/lib/serve-private-photo";
+ import { uploadR2Photo } from "@/lib/r2-photo-workflow";
+-import {
+-  assertPhotoOrigin,
+-  normalizePhoto,
+-  photoMime,
+-  photoUuid,
+-  readPhotoBody,
+-} from "@/lib/product-photos";
++import { assertPhotoOrigin, photoMime, photoUuid, readPhotoBody } from "@/lib/product-photos";
+ 
+ export const dynamic = "force-dynamic";
+ export const runtime = "nodejs";
+ type Context = { params: Promise<{ id: string }> };
+-const unavailable = () =>
+-  new AppError("Photo service unavailable. Retry the same request safely.", 503);
+-function noStore(response: Response) {
+-  response.headers.set("Cache-Control", "private, no-store");
+-  response.headers.set("X-Content-Type-Options", "nosniff");
+-  return response;
+-}
+-async function current(
+-  supabase: Awaited<ReturnType<typeof requireApiContext>>["supabase"],
+-  shop: string,
+-  product: string,
+-) {
+-  const result = await supabase
+-    .from("r2_product_photos")
+-    .select("version")
+-    .eq("shop_id", shop)
+-    .eq("product_id", product)
+-    .maybeSingle();
+-  if (result.error) throw unavailable();
+-  return result.data;
+-}
+ export async function PUT(request: Request, context: Context) {
+   try {
+     assertPhotoOrigin(request);
+@@ -101,42 +74,7 @@ export async function POST(request: Request, context: Context) {
+ export async function GET(request: Request, context: Context) {
+   try {
+     const product = photoUuid((await context.params).id);
+-    const requested = new URL(request.url).searchParams.get("v");
+-    const requestedVersion = requested === null ? null : photoUuid(requested);
+-    const { supabase, shop } = await requireApiContext();
+-    if (!shop) throw new AppError("Shop unavailable.", 403);
+-    const adapter = new R2PhotoAdapter(supabase, shop.id);
+-    await adapter.authorize();
+-    const metadata = await current(supabase, shop.id, product);
+-    if (!metadata) throw new AppError("Photo not found.", 404);
+-    const version = photoUuid(metadata.version);
+-    if (requestedVersion !== null && requestedVersion !== version)
+-      throw new AppError("Photo version changed.", 409);
+-    const attempt = await adapter.currentAttempt(product, version);
+-    const bytes = await readR2Photo({ shop: shop.id, product, version: attempt });
+-    let normalized: Buffer;
+-    try {
+-      normalized = await normalizePhoto(bytes, "image/webp");
+-    } catch {
+-      throw new AppError("Photo unavailable.", 404);
+-    }
+-    // Do not return bytes if access or current metadata changed during object read.
+-    await adapter.authorize();
+-    const fresh = await current(supabase, shop.id, product);
+-    if (!fresh || fresh.version !== version) throw new AppError("Photo version changed.", 409);
+-    // Re-resolve as well, checking the physical/logical pair and membership again.
+-    if ((await adapter.currentAttempt(product, version)) !== attempt)
+-      throw new AppError("Photo unavailable.", 404);
+-    // A revocation can still race the final check and response; this is not instant revocation.
+-    return noStore(
+-      new Response(new Uint8Array(normalized), {
+-        headers: {
+-          "Content-Type": "image/webp",
+-          "Content-Security-Policy": "default-src 'none'",
+-          Vary: "Cookie",
+-        },
+-      }),
+-    );
++    return await servePrivatePhoto(request, product, await requireApiContext(), "Cookie");
+   } catch (error) {
+     return noStore(errorResponse(error));
+   }
+diff --git a/src/lib/auth.ts b/src/lib/auth.ts
+index 111fac8..c9b5508 100644
+--- a/src/lib/auth.ts
++++ b/src/lib/auth.ts
+@@ -6,13 +6,14 @@ import { isServerSupabaseConfigured } from "./supabase/server-config";
+ import { AppError, databaseError } from "./errors";
+ import type { Membership, Shop } from "./types";
+ 
+-export const getUserContext = cache(async () => {
+-  if (!isServerSupabaseConfigured()) throw new AppError("Supabase is not configured.", 503);
+-  const supabase = await createServerSupabase();
++export async function resolveUserContext(
++  supabase: Awaited<ReturnType<typeof createServerSupabase>>,
++  token?: string,
++) {
+   const {
+     data: { user },
+     error,
+-  } = await supabase.auth.getUser();
++  } = await supabase.auth.getUser(token);
+   if (!user)
+     throw new AppError(
+       error?.status && error.status >= 500
+@@ -51,6 +52,11 @@ export const getUserContext = cache(async () => {
+     }
+   }
+   return { supabase, user, membership, shop };
++}
++
++export const getUserContext = cache(async () => {
++  if (!isServerSupabaseConfigured()) throw new AppError("Supabase is not configured.", 503);
++  return resolveUserContext(await createServerSupabase());
+ });
+ export async function requireShop() {
+   if (!isServerSupabaseConfigured()) redirect("/setup");
+diff --git a/src/lib/native-spike-context.ts b/src/lib/native-spike-context.ts
+new file mode 100644
+index 0000000..75da7e2
+--- /dev/null
++++ b/src/lib/native-spike-context.ts
+@@ -0,0 +1,34 @@
++import "server-only";
++import { createClient } from "@supabase/supabase-js";
++import { resolveUserContext } from "@/lib/auth";
++import { AppError } from "@/lib/errors";
++import { getServerSupabaseConfig } from "@/lib/supabase/server-config";
++import { supabaseSafeFetch } from "@/lib/supabase/transport";
++
++export async function nativeFixtureContext(request: Request) {
++  const config = getServerSupabaseConfig();
++  if (
++    process.env.R2_TEST_FIXTURE !== "local-only" ||
++    process.env.VERCEL !== undefined ||
++    process.env.APP_URL !== "http://127.0.0.1:3000" ||
++    config?.url !== "http://127.0.0.1:54321"
++  )
++    throw new AppError("Not found.", 404);
++  // Native PoC never falls back to a browser cookie or accepts a caller-selected shop.
++  if (request.headers.has("cookie")) throw new AppError("Mixed credentials are not accepted.", 400);
++  const token = /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(
++    request.headers.get("authorization") ?? "",
++  )?.[1];
++  if (!token || token.length > 8192) throw new AppError("Sign in to continue.", 401);
++  const client = createClient(config.url, config.key, {
++    global: {
++      fetch: supabaseSafeFetch(config.url, { timeoutMs: 10000 }),
++      headers: { Authorization: `Bearer ${token}` },
++    },
++    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
++  });
++  const context = await resolveUserContext(client, token);
++  if (!context.shop || !context.membership?.is_active)
++    throw new AppError("Shop access unavailable.", 403);
++  return { ...context, shop: context.shop };
++}
+diff --git a/src/lib/post-validated-sale.ts b/src/lib/post-validated-sale.ts
+new file mode 100644
+index 0000000..53f9b06
+--- /dev/null
++++ b/src/lib/post-validated-sale.ts
+@@ -0,0 +1,27 @@
++import "server-only";
++import type { SupabaseClient } from "@supabase/supabase-js";
++import { AppError, databaseError } from "@/lib/errors";
++import { json } from "@/lib/http";
++
++export async function postValidatedSale(
++  supabase: SupabaseClient,
++  shopId: string,
++  data: Record<string, unknown>,
++) {
++  const result = await supabase.rpc("post_sale", {
++    p_shop_id: shopId,
++    p_request_id: data.request_id,
++    p_items: data.items,
++    p_payment_method: data.payment_method,
++    p_customer_name: data.customer_name,
++    p_customer_contact: data.customer_contact,
++    p_note: data.note,
++  });
++  if (result.error) throw databaseError(result.error);
++  if (!result.data || typeof result.data !== "object")
++    throw new AppError(
++      "The server did not confirm a saved record. Retry this unchanged request safely.",
++      503,
++    );
++  return json({ ok: true, data: result.data });
++}
+diff --git a/src/lib/serve-private-photo.ts b/src/lib/serve-private-photo.ts
+new file mode 100644
+index 0000000..a9ca8ad
+--- /dev/null
++++ b/src/lib/serve-private-photo.ts
+@@ -0,0 +1,70 @@
++import "server-only";
++import type { requireApiContext } from "@/lib/auth";
++import { AppError } from "@/lib/errors";
++import { R2PhotoAdapter } from "@/lib/r2-photo-adapter";
++import { readR2Photo } from "@/lib/r2-photo-objects";
++import { normalizePhoto, photoUuid } from "@/lib/product-photos";
++
++const unavailable = () =>
++  new AppError("Photo service unavailable. Retry the same request safely.", 503);
++export function noStore(response: Response) {
++  response.headers.set("Cache-Control", "private, no-store");
++  response.headers.set("X-Content-Type-Options", "nosniff");
++  return response;
++}
++export async function current(
++  supabase: Awaited<ReturnType<typeof requireApiContext>>["supabase"],
++  shop: string,
++  product: string,
++) {
++  const result = await supabase
++    .from("r2_product_photos")
++    .select("version")
++    .eq("shop_id", shop)
++    .eq("product_id", product)
++    .maybeSingle();
++  if (result.error) throw unavailable();
++  return result.data;
++}
++export async function servePrivatePhoto(
++  request: Request,
++  product: string,
++  { supabase, shop }: Pick<Awaited<ReturnType<typeof requireApiContext>>, "supabase" | "shop">,
++  vary: "Cookie" | "Authorization",
++) {
++  const requested = new URL(request.url).searchParams.get("v");
++  const requestedVersion = requested === null ? null : photoUuid(requested);
++  if (!shop) throw new AppError("Shop unavailable.", 403);
++  const adapter = new R2PhotoAdapter(supabase, shop.id);
++  await adapter.authorize();
++  const metadata = await current(supabase, shop.id, product);
++  if (!metadata) throw new AppError("Photo not found.", 404);
++  const version = photoUuid(metadata.version);
++  if (requestedVersion !== null && requestedVersion !== version)
++    throw new AppError("Photo version changed.", 409);
++  const attempt = await adapter.currentAttempt(product, version);
++  const bytes = await readR2Photo({ shop: shop.id, product, version: attempt });
++  let normalized: Buffer;
++  try {
++    normalized = await normalizePhoto(bytes, "image/webp");
++  } catch {
++    throw new AppError("Photo unavailable.", 404);
++  }
++  // Do not return bytes if access or current metadata changed during object read.
++  await adapter.authorize();
++  const fresh = await current(supabase, shop.id, product);
++  if (!fresh || fresh.version !== version) throw new AppError("Photo version changed.", 409);
++  // Re-resolve as well, checking the physical/logical pair and membership again.
++  if ((await adapter.currentAttempt(product, version)) !== attempt)
++    throw new AppError("Photo unavailable.", 404);
++  // A revocation can still race the final check and response; this is not instant revocation.
++  return noStore(
++    new Response(new Uint8Array(normalized), {
++      headers: {
++        "Content-Type": "image/webp",
++        "Content-Security-Policy": "default-src 'none'",
++        Vary: vary,
++      },
++    }),
++  );
++}
+diff --git a/tests/e2e/native-slice.spec.ts b/tests/e2e/native-slice.spec.ts
+new file mode 100644
+index 0000000..a7febee
+--- /dev/null
++++ b/tests/e2e/native-slice.spec.ts
+@@ -0,0 +1,157 @@
++import { expect, test } from "@playwright/test";
++import { createClient } from "@supabase/supabase-js";
++import { randomUUID } from "node:crypto";
++import sharp from "sharp";
++import { openClient } from "../../prototypes/native/client";
++import { USERS } from "../helpers/database";
++import {
++  APP_ORIGIN,
++  FIXTURE_CONTROL_HEADER,
++  FIXTURE_CONTROL_VALUE,
++  FIXTURE_CREDENTIALS,
++  FIXTURE_ORIGIN,
++  FIXTURE_PUBLISHABLE_KEY,
++  type FixtureState,
++} from "./fixture-config";
++
++test("fixture-only desktop and mobile clients share one sale ledger and private photo lifecycle", async ({
++  page,
++  request,
++}) => {
++  const headers = { [FIXTURE_CONTROL_HEADER]: FIXTURE_CONTROL_VALUE };
++  const reset = await request.post(`${FIXTURE_ORIGIN}/__fixture/reset`, { headers });
++  await expect(reset).toBeOK();
++  const fixture = (await reset.json()) as FixtureState;
++  const rice = fixture.fixture.products.rice;
++  const options = { auth: { persistSession: false, autoRefreshToken: false } };
++  const supabaseDesktop = createClient(FIXTURE_ORIGIN, FIXTURE_PUBLISHABLE_KEY, options);
++  const supabaseAndroid = createClient(FIXTURE_ORIGIN, FIXTURE_PUBLISHABLE_KEY, options);
++  const supabaseOther = createClient(FIXTURE_ORIGIN, FIXTURE_PUBLISHABLE_KEY, options);
++  const [d, a, o] = await Promise.all([
++    supabaseDesktop.auth.signInWithPassword(FIXTURE_CREDENTIALS.owner),
++    supabaseAndroid.auth.signInWithPassword(FIXTURE_CREDENTIALS.staff),
++    supabaseOther.auth.signInWithPassword(FIXTURE_CREDENTIALS.other),
++  ]);
++  expect([d.error, a.error, o.error]).toEqual([null, null, null]);
++  const desktop = openClient();
++  let now = Date.now();
++  const android = openClient(fetch, () => now);
++  const other = openClient();
++  desktop.begin(d.data.session!.access_token);
++  android.begin(a.data.session!.access_token);
++  other.begin(o.data.session!.access_token);
++  const getStock = async (client: typeof desktop) =>
++    (await client.catalog()).items.find((x) => x.id === rice)!;
++  expect((await request.get(`${APP_ORIGIN}/api/native/v1/catalog`)).status()).toBe(401);
++  expect(
++    (
++      await request.get(`${APP_ORIGIN}/api/native/v1/catalog`, {
++        headers: {
++          Cookie: "fixture=present",
++          Authorization: `Bearer ${d.data.session!.access_token}`,
++        },
++      })
++    ).status(),
++  ).toBe(400);
++  expect((await other.catalog()).items.some((x) => x.id === rice)).toBe(false);
++  const item = await getStock(desktop);
++  expect(item.stock).toBe("10.000");
++  const attempt = {
++    request_id: randomUUID(),
++    items: [{ product_id: rice, quantity: "2", unit_price: item.price, discount: "0" }],
++    payment_method: "cash",
++    customer_name: null,
++    customer_contact: null,
++    note: null,
++  };
++  const result = await desktop.sale(attempt);
++  expect(result).toMatchObject({ ok: true, data: { id: expect.any(String) } });
++  expect(await desktop.sale(attempt)).toEqual(result);
++  expect((await getStock(android)).stock).toBe("8.000");
++  const snapshot = await request.get(`${FIXTURE_ORIGIN}/__fixture/state`, { headers });
++  await expect(snapshot).toBeOK();
++  const after = (await snapshot.json()) as FixtureState;
++  expect(after.counts.sales).toBe(fixture.counts.sales + 1);
++  expect(after.counts.movements).toBe(fixture.counts.movements + 1);
++  expect(after.counts.payments).toBe(fixture.counts.payments + 1);
++  expect(after.counts.cashbook).toBe(fixture.counts.cashbook + 1);
++
++  await page.goto(`${APP_ORIGIN}/login`);
++  await page.getByLabel("Email address", { exact: true }).fill(FIXTURE_CREDENTIALS.owner.email);
++  await page.getByLabel("Password", { exact: true }).fill(FIXTURE_CREDENTIALS.owner.password);
++  await page.locator("form").getByRole("button", { name: "Sign in", exact: true }).click();
++  await expect(page.getByRole("heading", { name: "Dashboard", exact: true })).toBeVisible();
++  async function upload(color: string, prior: string) {
++    const version = randomUUID();
++    const png = await sharp({ create: { width: 20, height: 20, channels: 3, background: color } })
++      .png()
++      .toBuffer();
++    const save = await page.request.put(`/api/products/${rice}/photo`, {
++      data: png,
++      headers: {
++        Origin: APP_ORIGIN,
++        "Content-Type": "image/png",
++        "X-Photo-Request-Id": version,
++        "X-Photo-Expected-Version": prior,
++      },
++    });
++    await expect(save).toBeOK();
++    expect(await save.json()).toMatchObject({
++      current_version: version,
++      cleanup: prior === "none" ? "none" : "accepted",
++    });
++    return version;
++  }
++  const first = await upload("red", "none");
++  const route = `${APP_ORIGIN}/api/native/v1/photos/${rice}`;
++  const denied = await request.get(`${route}?v=${first}`, {
++    headers: { Authorization: `Bearer ${o.data.session!.access_token}` },
++  });
++  expect(denied.status()).toBe(404);
++  const photoResponse = await request.get(`${route}?v=${first}`, {
++    headers: { Authorization: `Bearer ${a.data.session!.access_token}` },
++  });
++  await expect(photoResponse).toBeOK();
++  expect(photoResponse.headers()["cache-control"]).toBe("private, no-store");
++  expect(photoResponse.headers().vary.toLowerCase()).toContain("authorization");
++  const initialBytes = await android.photo(rice);
++  expect(await android.photo(rice)).toEqual(initialBytes);
++  expect(android.stats()).toMatchObject({ photoRequests: 1, entries: 1 });
++  now += 120_001;
++  expect(await android.photo(rice)).toEqual(initialBytes);
++  expect(android.stats().photoRequests).toBe(2);
++  const second = await upload("blue", first);
++  const replaced = await android.photo(rice);
++  expect(replaced).not.toEqual(initialBytes);
++  expect((await getStock(android)).version).toBe(second);
++  expect(android.stats()).toMatchObject({ photoRequests: 3, entries: 1 });
++  {
++    const pixels = await sharp(Buffer.from(replaced!)).resize(1, 1).raw().toBuffer();
++    expect(pixels[2]).toBeGreaterThan(pixels[0] * 2);
++  }
++  expect(
++    (
++      await request.get(`${route}?v=${first}`, {
++        headers: { Authorization: `Bearer ${a.data.session!.access_token}` },
++      })
++    ).status(),
++  ).toBe(409);
++  const physical = await (
++    await request.get(`${FIXTURE_ORIGIN}/__fixture/r2-state`, { headers })
++  ).json();
++  expect(physical).toMatchObject({ count: 1, putCount: 2 });
++  desktop.begin();
++  await expect(desktop.catalog()).rejects.toMatchObject({ status: 401 });
++  expect(desktop.stats().bytesInCache).toBe(0);
++  const revoke = await supabaseDesktop.rpc("revoke_staff", {
++    p_shop_id: fixture.fixture.shopId,
++    p_user_id: USERS.staff,
++    p_reason: "Native fixture scope verification",
++    p_request_id: randomUUID(),
++  });
++  expect(revoke.error).toBeNull();
++  // Staff still has the original token and a populated cache, but must not see it after revocation.
++  await expect(android.photo(rice)).rejects.toMatchObject({ status: 403 });
++  expect(android.stats()).toMatchObject({ entries: 0, bytesInCache: 0 });
++  await expect(android.catalog()).rejects.toMatchObject({ status: 401 });
++});
+diff --git a/tests/native-photo-cache.test.ts b/tests/native-photo-cache.test.ts
+new file mode 100644
+index 0000000..eb27e11
+--- /dev/null
++++ b/tests/native-photo-cache.test.ts
+@@ -0,0 +1,59 @@
++import { describe, expect, it } from "vitest";
++import { openClient } from "../prototypes/native/client";
++
++const ids = [1, 2, 3, 4, 5].map((n) => `a0000000-0000-4000-8000-${String(n).padStart(12, "0")}`);
++const MiB = 1024 * 1024;
++const scope = (shop = "test-shop") =>
++  Response.json({ user: "test-user", shop, items: ids.map((id) => ({ id, version: "version1" })) });
++const image = () =>
++  new Response(new Uint8Array(2 * MiB), { headers: { "Content-Type": "image/webp" } });
++
++describe("native proof private photo memory", () => {
++  it("caps compressed bytes at 8 MiB, evicts least-used entries, and refuses a warm offline display", async () => {
++    let connected = true;
++    const transport: typeof fetch = async (input) => {
++      if (!connected) throw new Error("offline");
++      return String(input).endsWith("/catalog") ? scope() : image();
++    };
++    const client = openClient(transport);
++    client.begin("fixture-only");
++    for (const id of ids.slice(0, 4)) await client.photo(id);
++    // Refresh recency of first image, so second is displaced by fifth.
++    await client.photo(ids[0]);
++    await client.photo(ids[4]);
++    expect(client.stats()).toEqual({ bytesInCache: 8 * MiB, entries: 4, photoRequests: 5 });
++    await client.photo(ids[0]);
++    expect(client.stats().photoRequests).toBe(5);
++    await client.photo(ids[1]);
++    expect(client.stats().photoRequests).toBe(6);
++    connected = false;
++    await expect(client.photo(ids[1])).rejects.toThrow("offline");
++    client.begin();
++    expect(client.stats()).toMatchObject({ bytesInCache: 0, entries: 0 });
++  });
++
++  it("discards an image already in flight when the account changes", async () => {
++    let start = () => {};
++    const started = new Promise<void>((resolve) => {
++      start = resolve;
++    });
++    let resolvePhoto: (response: Response) => void = () => {};
++    const pendingPhoto = new Promise<Response>((resolve) => {
++      resolvePhoto = resolve;
++    });
++    const api = openClient(async (input) => {
++      if (String(input).endsWith("/catalog")) return scope();
++      start();
++      // Deliberately ignore AbortSignal to check the late-result fence independently.
++      return pendingPhoto;
++    });
++    api.begin("first-fixture-account");
++    const pending = api.photo(ids[0]);
++    const rejected = expect(pending).rejects.toThrow(/session changed/i);
++    await started;
++    api.begin("second-fixture-account");
++    resolvePhoto(image());
++    await rejected;
++    expect(api.stats()).toMatchObject({ bytesInCache: 0, entries: 0 });
++  });
++});

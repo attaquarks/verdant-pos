@@ -1,0 +1,16 @@
+appId: com.verdantpos.cloudpilot.android
+---
+- launchApp:
+    clearState: true
+- assertVisible: Verdant POS Cloud Pilot
+- tapOn: Enter demo shop
+- assertVisible: "Demo rice • Stock: 10"
+- tapOn: View sample photo
+- assertVisible: Sample photo shown
+- tapOn: Record demo sale
+- tapOn: Retry same demo sale
+- assertVisible: "Demo receipt 001 • Stock: 8"
+- tapOn: Sign out
+- assertVisible: Enter demo shop
+- assertNotVisible: Sample photo shown
+- assertNotVisible: Demo shop inventory

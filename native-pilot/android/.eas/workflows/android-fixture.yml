@@ -1,0 +1,15 @@
+name: Verdant Android fixture APK and UI smoke
+on:
+  workflow_dispatch: {}
+jobs:
+  android_apk:
+    type: build
+    params:
+      platform: android
+      profile: e2e
+  android_smoke:
+    needs: [android_apk]
+    type: maestro
+    params:
+      build_id: ${{ needs.android_apk.outputs.build_id }}
+      flow_path: [".maestro/fixture.yml"]
