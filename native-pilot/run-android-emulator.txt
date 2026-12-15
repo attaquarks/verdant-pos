@@ -1,0 +1,2 @@
+Run the branch-only synthetic Android emulator workflow.
+No production data, paid services, or Expo workflow jobs.
