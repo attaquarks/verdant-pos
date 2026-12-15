@@ -1,10 +1,12 @@
 const { chromium, expect } = require('@playwright/test');
+const { AxeBuilder } = require('@axe-core/playwright');
 const http = require('node:http'), fs = require('node:fs/promises'), path = require('node:path');
 const dist=path.join(__dirname,'dist');
 const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,'http://localhost').pathname;const f=u==='/'?'index.html':/^\/assets\/[\w.\-]+$/.test(u)?u.slice(1):null;if(!f)return res.writeHead(404).end();const b=await fs.readFile(path.join(dist,f));res.writeHead(200,{'Content-Type':f.endsWith('.js')?'application/javascript':f.endsWith('.css')?'text/css':'text/html'}).end(b);}catch{res.writeHead(404).end();}});
 async function main(){await new Promise((r,j)=>{server.once('error',j);server.listen(0,'127.0.0.1',r)});let browser;try{
  let opts={};if(process.platform==='linux'){const mod=require('@sparticuz/chromium'),sc=mod.default||mod;opts={executablePath:await sc.executablePath(),args:sc.args.filter(a=>!['--single-process','--disable-web-security','--allow-running-insecure-content','--disable-site-isolation-trials'].includes(a))};}
- browser=await chromium.launch(opts);const page=await browser.newPage();
+ browser=await chromium.launch(opts);const context=await browser.newContext();const page=await context.newPage();
+ async function audit(label){const report=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();const problems=report.violations.filter(x=>['critical','serious'].includes(x.impact));if(problems.length)throw Error(label+' accessibility: '+problems.map(p=>p.id+' '+JSON.stringify(p.nodes.map(n=>({target:n.target,summary:n.failureSummary})))).join(', '));}
  await page.addInitScript(()=>{let calls=0,collectionCalls=0,balance='7.00';window.__saleBodies=[];window.__collectionBodies=[];window.fetch=async(url,init={})=>{
  const payload=x=>new Response(JSON.stringify(x),{status:200,headers:{'Content-Type':'application/json'}});
  const item={id:'123e4567-e89b-42d3-a456-426614174000',name:'Fixture Rice',stock:calls?'8.000':'10.000',price:'50.00',version:null};
@@ -17,9 +19,10 @@ async function main(){await new Promise((r,j)=>{server.once('error',j);server.li
  if(String(url).endsWith('/credits')){window.__collectionBodies.push(init.body);collectionCalls++;if(collectionCalls===1){balance='4.50';throw Error('synthetic network interruption')}return payload({ok:true,data:{id:item.id}})}
  throw Error('Unexpected endpoint');};});
  await page.goto(`http://127.0.0.1:${server.address().port}`);
+ await audit('Sign-in');
  await page.getByLabel('Email address').fill('owner@verdant-fixture.test');await page.getByLabel('Password').fill('fixture');
  await page.getByRole('button',{name:'Sign in',exact:true}).click();
- await expect(page.getByRole('heading',{name:'What do you need to do?'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'What do you need to do?'})).toBeVisible();await audit('Dashboard');
  await expect(page.getByRole('button',{name:'Collect udhaar'})).toBeEnabled();
  await expect(page.getByRole('button',{name:'Record a daily expense'})).toBeEnabled();
  await page.getByRole('button',{name:'Sell to a customer'}).click();
@@ -44,8 +47,8 @@ async function main(){await new Promise((r,j)=>{server.once('error',j);server.li
  await page.getByLabel('What was the expense?').fill('Fixture rent');await page.getByLabel('Expense category').fill('Rent');await page.getByLabel('Amount').fill('125.50');
  await page.getByRole('button',{name:'Record expense'}).click();await expect(page.getByRole('status')).toHaveText('Expense confirmed.');
  await page.getByRole('button',{name:'Night mode'}).click();await expect(page.locator('main.dark')).toBeVisible();
- await page.getByRole('button',{name:'اردو'}).click();await expect(page.getByRole('button',{name:'سائن آؤٹ'})).toBeVisible();
+ await page.getByRole('button',{name:'اردو'}).click();await expect(page.getByRole('button',{name:'سائن آؤٹ'})).toBeVisible();await expect(page.locator('html')).toHaveAttribute('lang','ur');await audit('Urdu night mode');
  await page.getByRole('button',{name:'سائن آؤٹ'}).click();await expect(page.getByLabel('ای میل پتہ')).toBeVisible();
- console.log('PASS: Windows app screens, fixture sign-in, stock, digital sale retry, expense, Urdu and sign-out.');
+ console.log('PASS: Windows app screens, sales, collections, expenses, Urdu, night mode and automated accessibility checks.');
  }finally{if(browser)await browser.close();server.close()}}
 main().catch(e=>{console.error(e);process.exitCode=1});

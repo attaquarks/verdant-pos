@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { createVerdantClient, saleTotal } from '../shared/verdant-client.js';
 import { words } from '../shared/words.js';
@@ -18,6 +18,7 @@ export default function App() {
   const [description,setDescription]=useState(''),[category,setCategory]=useState(''),[amount,setAmount]=useState(''),[payment,setPayment]=useState('cash'),[customer,setCustomer]=useState('');
   const [creditPage,setCreditPage]=useState(null),[selectedCredit,setSelectedCredit]=useState(null),[received,setReceived]=useState('');
   const t=words[lang];
+  useEffect(()=>{document.documentElement.lang=lang==='ur'?'ur':'en';},[lang]);
   const client=useMemo(()=>createVerdantClient({platform:'desktop-fixture',newId:()=>crypto.randomUUID(),
     fetcher:window.__TAURI_INTERNALS__ ? nativeFixtureFetch : window.fetch.bind(window),
     onSessionEnd:()=>{setCatalog(null);setSelected(null);setBasket([]);setCreditPage(null);setSelectedCredit(null);setReceived('');setView('home');setDescription('');setCategory('');setAmount('');setPayment('cash');setCustomer('');setPassword('');}}),[]);
