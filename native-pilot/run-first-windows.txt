@@ -1,2 +1,2 @@
-Run branch-only Windows app build for multi-product and udhaar sale screens.
+Run branch-only Windows app build for sales, expense and udhaar collection screens.
 Test data only; not a release.
