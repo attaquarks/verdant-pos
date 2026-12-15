@@ -19,8 +19,22 @@ def snapshot():
     return ET.fromstring(adb('exec-out','cat','/sdcard/verdant-native.xml'))
 
 def txt(node):return (node.get('text','')+' '+node.get('content-desc','')).casefold()
+def bounds(node):
+    m=re.fullmatch(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]',node.get('bounds',''))
+    if not m:return None
+    a,b,c,d=map(int,m.groups())
+    return (a,b,c,d) if c>a and d>b else None
+
+def swipe(down=False):
+    dimensions=adb('shell','wm','size')
+    matches=re.findall(r'(?:Physical|Override) size:\s*(\d+)x(\d+)',dimensions)
+    if not matches:raise AssertionError('Could not determine emulator screen size')
+    width,height=map(int,matches[-1]);x=width//2
+    upper,lower=height//4,height*3//4
+    adb('shell','input','swipe',str(x),str(upper if down else lower),str(x),str(lower if down else upper),'350')
+
 def find(root,label):
-    nodes=[x for x in root.iter('node') if label.casefold() in txt(x)]
+    nodes=[x for x in root.iter('node') if label.casefold() in txt(x) and bounds(x)]
     return next((n for n in nodes if n.get('clickable')=='true'),nodes[0] if nodes else None)
 def wait(label,timeout=45,scroll=False):
     end=time.monotonic()+timeout;attempt=0
@@ -30,14 +44,14 @@ def wait(label,timeout=45,scroll=False):
             if n is not None:return root,n
         except (subprocess.SubprocessError,ET.ParseError):pass
         attempt+=1
-        if scroll and attempt%3==0:adb('shell','input','swipe','500','1500','500','550','300')
+        if scroll and attempt%3==0:swipe()
         time.sleep(1)
     raise AssertionError('Missing: '+label)
 
 def tap_node(n):
-    m=re.fullmatch(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]',n.get('bounds',''))
-    if not m:raise AssertionError('Element has no bounds')
-    a,b,c,d=map(int,m.groups());adb('shell','input','tap',str((a+c)//2),str((b+d)//2))
+    box=bounds(n)
+    if not box:raise AssertionError('Element has no visible bounds')
+    a,b,c,d=box;adb('shell','input','tap',str((a+c)//2),str((b+d)//2))
 def tap(label,scroll=False):
     _,n=wait(label,scroll=scroll);tap_node(n);print('Tapped:',label,flush=True)
 def tap_rice_sale():
@@ -49,10 +63,10 @@ def tap_rice_sale():
         for node in root.iter('node'):
             children=list(node.iter('node'))
             if any('fixture rice' in txt(x) for x in children):
-                buttons=[x for x in children if 'sell to a customer' in txt(x) and x.get('clickable')=='true']
+                buttons=[x for x in children if 'sell to a customer' in txt(x) and x.get('clickable')=='true' and bounds(x)]
                 if buttons:matches.append((len(children),buttons[0]))
         if matches:tap_node(min(matches,key=lambda x:x[0])[1]);return
-        adb('shell','input','swipe','500','1500','500','550','300');time.sleep(1)
+        swipe();time.sleep(1)
     raise AssertionError('Rice sale button missing')
 
 def mark(message):print('::notice title=Verdant Android test::'+message,flush=True)
@@ -92,7 +106,7 @@ def main():
         raise
     mark('Synthetic shop sign-in passed');tap('Sell to a customer')
     tap_rice_sale();tap('Add to sale',scroll=True);tap('Digital',scroll=True);tap('Record sale',scroll=True);wait('Sale confirmed',60);mark('Android digital sale confirmed')
-    adb('shell','input','swipe','500','550','500','1500','350');tap('Back');tap('Record a daily expense',scroll=True)
+    swipe(down=True);tap('Back');tap('Record a daily expense',scroll=True)
     tap('What was the expense?',scroll=True);adb('shell','input','text','Fixture%srent')
     tap('Expense category',scroll=True);adb('shell','input','text','Rent')
     tap('Amount',scroll=True);adb('shell','input','text','125.50');adb('shell','input','keyevent','4')
@@ -103,12 +117,19 @@ def main():
     if after['counts']['cashbook']!=before['counts']['cashbook']+2:raise AssertionError('Wrong fixture cashbook count')
     rice=next(p for p in after['products'] if p['id']==before['fixture']['products']['rice'])
     if str(rice['current_stock']) not in ['9','9.000']:raise AssertionError('Unexpected fixture stock')
-    adb('shell','input','swipe','500','550','500','1500','350');tap('Sign out');wait('Email address');print('PASS: Android fixture sign-in, catalog, sale, expense, shared ledger, and sign-out')
+    swipe(down=True);tap('Sign out');wait('Email address');print('PASS: Android fixture sign-in, catalog, sale, expense, shared ledger, and sign-out')
 
-try:main()
-except Exception as exc:
-    print('FAIL:',str(exc),file=sys.stderr)
-    detail=str(exc) if isinstance(exc,AssertionError) else type(exc).__name__
-    detail=detail.replace('%','%25').replace('\r','%0D').replace('\n','%0A')[:180]
-    print('::error title=Verdant Android test::'+detail,flush=True)
-    raise SystemExit(1)
+if __name__=='__main__':
+    try:main()
+    except Exception as exc:
+        print('FAIL:',str(exc),file=sys.stderr)
+        try:
+            root=snapshot()
+            labels=['Fixture Rice','Quantity','Add to sale','Items in sale','Payment method','Digital','Record sale','Sale confirmed','Record expense','Expense confirmed','Sign in']
+            visible=[label for label in labels if find(root,label) is not None]
+            mark('Visible test labels: '+(', '.join(visible) if visible else 'none'))
+        except Exception:pass
+        detail=str(exc) if isinstance(exc,AssertionError) else type(exc).__name__
+        detail=detail.replace('%','%25').replace('\r','%0D').replace('\n','%0A')[:180]
+        print('::error title=Verdant Android test::'+detail,flush=True)
+        raise SystemExit(1)

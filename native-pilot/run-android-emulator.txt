@@ -1,2 +1,2 @@
-Run updated Android app login, digital sale and expense test with safe sign-in diagnostics.
-Fixture-only; no production or paid services.
+Run updated Android multi-product and expense tests using screen-size-aware controls.
+Fixture only; no production or paid services.
