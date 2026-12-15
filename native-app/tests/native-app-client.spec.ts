@@ -51,6 +51,17 @@ test('Windows and Android shared client use one isolated stock and sales ledger'
   const finalCatalog=await windows.catalog();
   expect(finalCatalog.items.find((p:{id:string})=>p.id===rice.id)?.stock).toBe('7.000');
   expect(finalCatalog.items.find((p:{id:string})=>p.id===soap.id)?.stock).toBe('2.000');
+  const tea=finalCatalog.items.find((p:{id:string})=>p.id===before.fixture.products.tea);
+  if (!tea) throw new Error('Fixture tea was not found');
+  await expect(windows.recordSale(tea,'1','credit','')).rejects.toMatchObject({code:'CUSTOMER_REQUIRED'});
+  const credit=await windows.recordSale(tea,'1','credit','Fixture Customer');
+  const creditState=await(await request.get(`${FIXTURE_ORIGIN}/__fixture/state`,{headers})).json();
+  expect(creditState.counts.sales).toBe(before.counts.sales+3);
+  expect(creditState.counts.payments).toBe(before.counts.payments+2);
+  expect(creditState.counts.cashbook).toBe(before.counts.cashbook+2);
+  const posted=creditState.sales.find((s:{id:string})=>s.id===credit.data.id);
+  expect(posted.payment_method).toBe('credit');expect(posted.customer_name).toBe('Fixture Customer');
+  expect(Number(posted.balance_due)).toBe(7);
   windows.signOut(); mobile.signOut();
   await expect(windows.catalog()).rejects.toMatchObject({code:'SIGNED_OUT'});
 });

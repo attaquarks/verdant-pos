@@ -13,8 +13,8 @@ export function createVerdantClient(options: {
 }): {
   signIn(email: string, password: string): Promise<Catalog>;
   catalog(): Promise<Catalog>;
-  recordSale(item: Product, quantity: string, payment?: 'cash' | 'digital'): Promise<SaleResult>;
-  recordSaleItems(lines: SaleLine[], payment?: 'cash' | 'digital'): Promise<SaleResult>;
+  recordSale(item: Product, quantity: string, payment?: 'cash' | 'digital' | 'credit', customerName?: string): Promise<SaleResult>;
+  recordSaleItems(lines: SaleLine[], payment?: 'cash' | 'digital' | 'credit', customerName?: string): Promise<SaleResult>;
   recordExpense(description: string, category: string, amount: string, method?: 'cash' | 'digital'): Promise<SaleResult>;
   retrySale(): Promise<SaleResult>;
   retryAction(): Promise<SaleResult>;

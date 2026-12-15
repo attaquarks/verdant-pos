@@ -83,6 +83,16 @@ test('records multiple products in one transaction',async()=>{
  assert.equal(body.items.length,2);assert.equal(body.payment_method,'digital');
  assert.equal(body.items[0].product_id,item.id);assert.equal(body.items[1].product_id,other.id);
 });
+test('credit sales require a customer and never send one for cash',async()=>{
+ const {client,calls}=fake();await client.signIn(email,'fixture');
+ await assert.rejects(client.recordSale(item,'1','credit','  '),{code:'CUSTOMER_REQUIRED'});
+ assert.equal(calls.filter(x=>x.url.endsWith('/sales')).length,0);
+ await client.recordSale(item,'1','credit',' Fixture Customer ');
+ let body=JSON.parse(calls.filter(x=>x.url.endsWith('/sales'))[0].init.body);
+ assert.equal(body.payment_method,'credit');assert.equal(body.customer_name,'Fixture Customer');
+ await client.recordSale(item,'1','cash','ignored customer');
+ body=JSON.parse(calls.filter(x=>x.url.endsWith('/sales'))[1].init.body);assert.equal(body.customer_name,null);
+});
 test('refuses changed prices or reduced stock before sending any sale',async()=>{
  for(const changed of [{...item,price:'55.00'},{...item,stock:'0.500'}]){
   let count=0;const {client,calls}=fake({catalog:()=>ok({...state,items:[count++?changed:item]})});

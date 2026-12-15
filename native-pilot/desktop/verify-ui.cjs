@@ -30,6 +30,10 @@ async function main(){await new Promise((r,j)=>{server.once('error',j);server.li
  await page.getByRole('button',{name:'Retry the same sale'}).click();
  await expect(page.getByRole('status')).toHaveText('Sale confirmed.');
  const bodies=await page.evaluate(()=>window.__saleBodies);if(bodies.length!==2||bodies[0]!==bodies[1])throw Error('Sale retry changed the request');if(JSON.parse(bodies[0]).payment_method!=='digital'||JSON.parse(bodies[0]).items.length!==2)throw Error('Digital multi-item payment was not selected');
+ await page.locator('.product').filter({hasText:'Fixture Soap'}).getByRole('button',{name:'Sell to a customer'}).click();await page.getByRole('button',{name:'Add to sale'}).click();
+ await page.getByLabel('Payment method').selectOption('credit');await page.getByRole('button',{name:'Record sale'}).click();await expect(page.getByRole('status')).toHaveText('Enter a customer name for udhaar.');
+ await page.getByLabel('Customer name').fill('Fixture Customer');await page.getByRole('button',{name:'Record sale'}).click();await expect(page.getByRole('status')).toHaveText('Sale confirmed.');
+ const creditBody=JSON.parse((await page.evaluate(()=>window.__saleBodies)).at(-1));if(creditBody.payment_method!=='credit'||creditBody.customer_name!=='Fixture Customer')throw Error('Credit customer details incorrect');
  await page.getByRole('button',{name:'Back'}).click();await page.getByRole('button',{name:'Record a daily expense'}).click();
  await page.getByLabel('What was the expense?').fill('Fixture rent');await page.getByLabel('Expense category').fill('Rent');await page.getByLabel('Amount').fill('125.50');
  await page.getByRole('button',{name:'Record expense'}).click();await expect(page.getByRole('status')).toHaveText('Expense confirmed.');

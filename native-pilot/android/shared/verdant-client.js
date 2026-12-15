@@ -107,11 +107,14 @@ export function createVerdantClient({ platform, fetcher = fetch, newId, onSessio
       pending = null; return result;
     } finally { if (snapshot === generation) sending = false; }
   }
-  async function recordSaleItems(lines, payment = 'cash') {
+  async function recordSaleItems(lines, payment = 'cash', customerName = '') {
     if (!token) throw new VerdantError('SIGNED_OUT', 'Sign in to continue.');
     if (pending || sending) throw new VerdantError('SALE_PENDING', 'Finish the previous transaction before starting another.');
     saleTotal(lines);
-    if (!['cash', 'digital'].includes(payment)) throw new VerdantError('INVALID_SALE', 'Check the payment method.');
+    if (!['cash', 'digital', 'credit'].includes(payment)) throw new VerdantError('INVALID_SALE', 'Check the payment method.');
+    if (payment === 'credit' && (typeof customerName !== 'string' || !customerName.trim() || customerName.trim().length > 160))
+      throw new VerdantError('CUSTOMER_REQUIRED', 'Enter a customer name for udhaar.');
+    const customer = payment === 'credit' ? customerName.trim() : null;
     // Freeze the draft before awaiting the current catalog, so a UI change cannot
     // modify the request after review. Only the server chooses the active shop.
     const draft = lines.map(({item, quantity}) => ({item:{...item}, quantity:String(quantity)}));
@@ -130,12 +133,12 @@ export function createVerdantClient({ platform, fetcher = fetch, newId, onSessio
       // Preserve this exact request until confirmed. No offline sales queue.
       pending = { route: '/sales', body: JSON.stringify({ request_id: requestId,
         items: checked.map(({item, quantity}) => ({product_id:item.id, quantity,unit_price:String(item.price),discount:'0'})),
-        payment_method: payment, customer_name: null, customer_contact: null, note: null }) };
+        payment_method: payment, customer_name: customer, customer_contact: null, note: null }) };
     } finally { if (snapshot === generation) sending = false; }
     return sendPending();
   }
-  async function recordSale(item, quantity, payment = 'cash') {
-    return recordSaleItems([{item, quantity}], payment);
+  async function recordSale(item, quantity, payment = 'cash', customerName = '') {
+    return recordSaleItems([{item, quantity}], payment, customerName);
   }
   async function recordExpense(description, category, amount, method = 'cash') {
     if (!token) throw new VerdantError('SIGNED_OUT', 'Sign in to continue.');
