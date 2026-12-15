@@ -1,2 +1,2 @@
-Run updated Android multi-product and expense tests using screen-size-aware controls.
-Fixture only; no production or paid services.
+Run latest Android app test and verify sale basket before checkout.
+Fixture-only; no production or paid services.

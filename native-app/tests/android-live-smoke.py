@@ -56,7 +56,9 @@ def tap_node(n):
     if not box:raise AssertionError('Element has no visible bounds')
     a,b,c,d=box;adb('shell','input','tap',str((a+c)//2),str((b+d)//2))
 def tap(label,scroll=False):
-    _,n=wait(label,scroll=scroll);tap_node(n);print('Tapped:',label,flush=True)
+    _,n=wait(label,scroll=scroll)
+    if n.get('enabled')=='false':raise AssertionError('Disabled control: '+label)
+    tap_node(n);print('Tapped:',label,flush=True)
 def tap_row_button(row_label,button_label):
     end=time.monotonic()+45
     while time.monotonic()<end:
@@ -108,7 +110,9 @@ def main():
         diagnose_signin()
         raise
     mark('Synthetic shop sign-in passed');tap('Sell to a customer')
-    tap_row_button('Fixture Rice','Sell to a customer');tap('Add to sale',scroll=True);tap('Digital',scroll=True);tap('Record sale',scroll=True);wait('Sale confirmed',60);mark('Android digital sale confirmed')
+    tap_row_button('Fixture Rice','Sell to a customer');tap('Add to sale',scroll=True)
+    wait('Total:',30,scroll=True);mark('Android sale basket prepared')
+    tap('Digital',scroll=True);tap('Record sale',scroll=True);wait('Sale confirmed',60);mark('Android digital sale confirmed')
     scroll_to_top();tap('Back');tap('Record a daily expense',scroll=True)
     tap('What was the expense?',scroll=True);adb('shell','input','text','Fixture%srent')
     tap('Expense category',scroll=True);adb('shell','input','text','Rent')
@@ -134,7 +138,11 @@ if __name__=='__main__':
         print('FAIL:',str(exc),file=sys.stderr)
         try:
             root=snapshot()
-            labels=['Fixture Rice','Quantity','Add to sale','Items in sale','Payment method','Digital','Record sale','Sale confirmed','Record expense','Expense confirmed','Sign in']
+            labels=['Fixture Rice','Quantity','Add to sale','Items in sale','Add an item to start a sale.','Total:',
+                    'Payment method','Digital','Record sale','Sale confirmed','Record expense','Expense confirmed','Sign in',
+                    'Check the products and quantities.','The quantity is greater than the available stock.',
+                    'A product or price changed. Refresh and review the sale.','Network request failed',
+                    'Could not confirm this sale.','Please wait','Sale amount is too large.']
             visible=[label for label in labels if find(root,label) is not None]
             mark('Visible test labels: '+(', '.join(visible) if visible else 'none'))
         except Exception:pass
