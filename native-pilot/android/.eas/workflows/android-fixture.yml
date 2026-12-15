@@ -1,3 +1,4 @@
+# Do not run on Expo Free: Maestro jobs require a paid plan. No upgrade authorized.
 name: Verdant Android fixture APK and UI smoke
 on:
   workflow_dispatch: {}

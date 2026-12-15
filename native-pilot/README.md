@@ -10,7 +10,9 @@ GitHub does not allow a first manual dispatch for a workflow that only lives on 
 
 ## Android
 
-`android` contains its own Expo app and EAS profiles. Initialize the app under the owner's authorized Expo account in the cloud, associate the project ID, lock and validate dependencies, and verify usage limits first. The `e2e` profile feeds an Android APK to Maestro in the cloud; `internal` is a separate profile for signed preview builds. Keep internal APK links authenticated. Do not enable Play Store publishing or paid plans. Run EAS from the Android directory, not the repo root. See [Expo first build](https://docs.expo.dev/build/setup/) and [Expo Workflows with Maestro](https://docs.expo.dev/eas/workflows/examples/e2e-tests/).
+`android` contains its own Expo app and EAS profiles, linked to the owner's separate `@attabalor/verdant-pos-cloud-pilot` project. Dependencies are locked and the Android JavaScript bundle builds. Before building an APK, verify that its download requires sign-in; Expo internal build links are accessible to anyone with the URL by default. The `e2e` profile is intended for a synthetic emulator APK; `internal` is a separate profile for signed preview builds.
+
+**Do not start the prepared Maestro workflow on the current Free plan.** Expo's current pricing lists Maestro jobs as unavailable on Free, and paid plans or charges are not authorized. Choose an approved no-cost emulator alternative or obtain explicit approval before changing plans. No Play Store publishing. Run EAS from the Android directory. See [Expo build access](https://docs.expo.dev/build/internal-distribution/), [Expo pricing](https://expo.dev/pricing), and [Expo Maestro workflows](https://docs.expo.dev/eas/workflows/examples/e2e-tests/).
 
 ## Next gate
 
