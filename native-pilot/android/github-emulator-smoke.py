@@ -19,6 +19,8 @@ env.update({
  'R2_OPERATOR_CONFIG_CONFIRMED':'yes','R2_EXCLUSIVE_WRITER_CONFIRMED':'yes',
  'VERDANT_ANDROID_APK':'native-pilot/android/android/app/build/outputs/apk/release/app-release.apk',
 })
+def mark(message):
+ print('::notice title=Verdant Android test::'+message,flush=True)
 def run(args,**kw):subprocess.run(args,cwd=root,env=env,check=True,**kw)
 def ready(url):
  end=time.monotonic()+150
@@ -31,17 +33,22 @@ def ready(url):
 
 def main():
  print('Preparing disposable test backend for Android app.',flush=True)
+ mark('Starting isolated backend preparation')
  run(['git','apply','--check','native-pilot/ledger-proof.patch'])
  run(['git','apply','native-pilot/ledger-proof.patch'])
  run(['npm','ci'],timeout=360)
+ mark('Installed disposable backend dependencies')
  run(['npm','run','build'],timeout=600)
+ mark('Built disposable backend')
  fixture_env=env.copy();fixture_env['NODE_ENV']='test'
  with open('/tmp/verdant-android-fixture.log','w') as a,open('/tmp/verdant-android-web.log','w') as b:
   f=subprocess.Popen(['node','--import','tsx','tests/e2e/fixture-server.ts'],cwd=root,env=fixture_env,stdout=a,stderr=subprocess.STDOUT)
   w=subprocess.Popen(['npm','start','--','--port','3000'],cwd=root,env=env,stdout=b,stderr=subprocess.STDOUT)
   try:
    ready('http://127.0.0.1:54321/__fixture/ready');ready('http://127.0.0.1:3000/login')
+   mark('Disposable backend and authentication ready')
    run([sys.executable,'native-app/tests/android-live-smoke.py'],timeout=600)
+   mark('Android app functional test passed')
   finally:
    f.terminate();w.terminate()
    for proc in (f,w):
@@ -52,6 +59,8 @@ if __name__=='__main__':
  try:main()
  except Exception as exc:
   print('Android fixture test failed:',exc,file=sys.stderr)
+  detail = ('Test command failed with exit code '+str(exc.returncode)) if isinstance(exc,subprocess.CalledProcessError) else type(exc).__name__
+  print('::error title=Verdant Android test::'+detail,flush=True)
   for file in ('/tmp/verdant-android-fixture.log','/tmp/verdant-android-web.log'):
    try:print(Path(file).read_text()[-5000:],file=sys.stderr)
    except OSError:pass

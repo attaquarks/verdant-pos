@@ -1,2 +1,2 @@
-Run the branch-only Windows cloud build for the new fixture-connected Verdant app foundation.
-The test app has no production access and is not a release.
+Run the branch-only Windows app build and corrected isolated ledger tests.
+The app is fixture-only and is not a release.

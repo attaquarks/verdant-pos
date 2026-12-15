@@ -55,15 +55,17 @@ def tap_rice_sale():
         adb('shell','input','swipe','500','1500','500','550','300');time.sleep(1)
     raise AssertionError('Rice sale button missing')
 
+def mark(message):print('::notice title=Verdant Android test::'+message,flush=True)
+
 def main():
-    before=state('reset','POST')
+    before=state('reset','POST');mark('Reset synthetic shop')
     if not APK.is_file():raise AssertionError('Test APK was not built')
     adb('reverse','tcp:3000','tcp:3000');adb('reverse','tcp:54321','tcp:54321')
-    adb('install','-r',str(APK),timeout=120);adb('shell','am','start','-W','-n',APP+'/.MainActivity')
+    adb('install','-r',str(APK),timeout=120);adb('shell','am','start','-W','-n',APP+'/.MainActivity');mark('Installed and opened Android app')
     wait('Email address',90);tap('Email address');adb('shell','input','text','owner@verdant-fixture.test')
     tap('Password');adb('shell','input','text','Verdant-fixture-owner-2026!');adb('shell','input','keyevent','4')
-    tap('Sign in');wait('What do you need to do?',90);tap('Sell to a customer')
-    tap_rice_sale();tap('Record sale',scroll=True);wait('Sale confirmed',60)
+    tap('Sign in');wait('What do you need to do?',90);mark('Synthetic shop sign-in passed');tap('Sell to a customer')
+    tap_rice_sale();tap('Record sale',scroll=True);wait('Sale confirmed',60);mark('Android sale confirmed')
     after=state('state')
     for key in ['sales','payments','movements','cashbook']:
         if after['counts'][key]!=before['counts'][key]+1:raise AssertionError('Wrong fixture ledger count: '+key)
@@ -72,4 +74,9 @@ def main():
     tap('Sign out');wait('Email address');print('PASS: Android fixture sign-in, catalog, sale, shared ledger, and sign-out')
 
 try:main()
-except Exception as exc:print('FAIL:',str(exc),file=sys.stderr);raise SystemExit(1)
+except Exception as exc:
+    print('FAIL:',str(exc),file=sys.stderr)
+    detail=str(exc) if isinstance(exc,AssertionError) else type(exc).__name__
+    detail=detail.replace('%','%25').replace('\r','%0D').replace('\n','%0A')[:180]
+    print('::error title=Verdant Android test::'+detail,flush=True)
+    raise SystemExit(1)
