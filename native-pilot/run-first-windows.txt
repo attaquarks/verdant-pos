@@ -1,2 +1,2 @@
-Run the branch-only Windows build for the expense and cash/digital payment features.
-The app remains fixture-only and is not a release.
+Run branch-only Windows app build for multi-product and udhaar sale screens.
+Test data only; not a release.
