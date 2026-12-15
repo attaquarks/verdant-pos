@@ -17,9 +17,9 @@ export function createVerdantClient({ platform, fetcher = fetch, newId, onSessio
   if (!host || typeof fetcher !== 'function' || typeof newId !== 'function') throw new Error('Fixture configuration required.');
   const api = `http://${host}:3000/api/native/v1`;
   const auth = `http://${host}:54321/auth/v1/token?grant_type=password`;
-  let token = null, generation = 0, controller = new AbortController(), pending = null, sending = false;
+  let token = null, generation = 0, controller = new AbortController(), pending = null, sending = false, shopToday = null;
   function reset(notify = false) {
-    controller.abort(); controller = new AbortController(); generation++; token = null; pending = null; sending = false;
+    controller.abort(); controller = new AbortController(); generation++; token = null; pending = null; sending = false; shopToday = null;
     if (notify) onSessionEnd();
   }
   function check(snapshot) {
@@ -68,17 +68,18 @@ export function createVerdantClient({ platform, fetcher = fetch, newId, onSessio
         result.items.some(item => !UUID.test(item.id || '') || typeof item.name !== 'string' ||
           !QUANTITY.test(String(item.stock)) || !PRICE.test(String(item.price))))
       throw new VerdantError('INVALID_RESPONSE', 'The stock response was invalid.');
+    shopToday = typeof result.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(result.today) ? result.today : null;
     return result;
   }
   async function sendPending() {
-    if (!pending) throw new VerdantError('NO_PENDING_SALE', 'There is no sale to retry.');
-    if (sending) throw new VerdantError('SALE_IN_PROGRESS', 'Please wait for the sale to finish.');
-    const body = pending, snapshot = generation; sending = true;
+    if (!pending) throw new VerdantError('NO_PENDING_SALE', 'There is no transaction to retry.');
+    if (sending) throw new VerdantError('SALE_IN_PROGRESS', 'Please wait for the transaction to finish.');
+    const { body, route } = pending, snapshot = generation; sending = true;
     try {
-      const { response } = await request('/sales', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+      const { response } = await request(route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
       const result = await readJSON(response); check(snapshot);
       if (result?.ok !== true || typeof result.data?.id !== 'string')
-        throw new VerdantError('SALE_UNCONFIRMED', 'The sale could not be confirmed. Retry the same sale.');
+        throw new VerdantError('SALE_UNCONFIRMED', 'The transaction could not be confirmed. Retry the same request.');
       pending = null; return result;
     } finally { if (snapshot === generation) sending = false; }
   }
@@ -92,11 +93,27 @@ export function createVerdantClient({ platform, fetcher = fetch, newId, onSessio
     if (!UUID.test(requestId || '')) throw new VerdantError('NO_SALE_ID', 'Could not safely start the sale.');
     // Preserve this exact request in memory until the server confirms it. Never
     // create a new request ID for an ambiguous retry. No offline sales queue.
-    pending = JSON.stringify({ request_id: requestId, items: [{ product_id: item.id, quantity: String(quantity),
+    pending = { route: '/sales', body: JSON.stringify({ request_id: requestId, items: [{ product_id: item.id, quantity: String(quantity),
       unit_price: String(item.price), discount: '0' }], payment_method: payment,
-      customer_name: null, customer_contact: null, note: null });
+      customer_name: null, customer_contact: null, note: null }) };
     return sendPending();
   }
-  return Object.freeze({ signIn, catalog, recordSale, retrySale: sendPending,
-    signOut: () => reset(true), hasPendingSale: () => pending !== null });
+  async function recordExpense(description, category, amount, method = 'cash') {
+    if (!token) throw new VerdantError('SIGNED_OUT', 'Sign in to continue.');
+    if (pending) throw new VerdantError('SALE_PENDING', 'Retry the previous transaction before starting another.');
+    if (!shopToday) throw new VerdantError('DATE_UNAVAILABLE', 'Refresh the shop before recording an expense.');
+    if (typeof description !== 'string' || description.trim().length < 3 || description.trim().length > 240 ||
+        typeof category !== 'string' || !category.trim() || category.trim().length > 80 ||
+        !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(String(amount)) || Number(amount) <= 0 ||
+        !['cash', 'digital'].includes(method))
+      throw new VerdantError('INVALID_EXPENSE', 'Check the expense details.');
+    const requestId = newId();
+    if (!UUID.test(requestId || '')) throw new VerdantError('NO_SALE_ID', 'Could not safely start the expense.');
+    pending = { route: '/expenses', body: JSON.stringify({ request_id: requestId, description: description.trim(),
+      category: category.trim(), amount: String(amount), method, occurred_on: shopToday }) };
+    return sendPending();
+  }
+  return Object.freeze({ signIn, catalog, recordSale, recordExpense, retrySale: sendPending, retryAction: sendPending,
+    signOut: () => reset(true), hasPendingSale: () => pending !== null, hasPendingAction: () => pending !== null,
+    pendingKind: () => pending ? (pending.route === '/expenses' ? 'expense' : 'sale') : null });
 }

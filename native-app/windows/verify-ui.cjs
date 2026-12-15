@@ -9,15 +9,16 @@ async function main(){await new Promise((r,j)=>{server.once('error',j);server.li
  const payload=x=>new Response(JSON.stringify(x),{status:200,headers:{'Content-Type':'application/json'}});
  const item={id:'123e4567-e89b-42d3-a456-426614174000',name:'Fixture Rice',stock:calls?'8.000':'10.000',price:'50.00',version:null};
  if(String(url).endsWith('/token?grant_type=password'))return payload({access_token:'header.payload.signature'});
- if(String(url).endsWith('/catalog'))return payload({user:item.id,shop:item.id,items:[item]});
+ if(String(url).endsWith('/catalog'))return payload({user:item.id,shop:item.id,today:'2026-12-15',items:[item]});
  if(String(url).endsWith('/sales')){window.__saleBodies.push(init.body);calls++;if(calls===1)throw Error('synthetic network interruption');return payload({ok:true,data:{id:item.id}})}
+ if(String(url).endsWith('/expenses'))return payload({ok:true,data:{id:item.id}});
  throw Error('Unexpected endpoint');};});
  await page.goto(`http://127.0.0.1:${server.address().port}`);
  await page.getByLabel('Email address').fill('owner@verdant-fixture.test');await page.getByLabel('Password').fill('fixture');
  await page.getByRole('button',{name:'Sign in',exact:true}).click();
  await expect(page.getByRole('heading',{name:'What do you need to do?'})).toBeVisible();
  await expect(page.getByRole('button',{name:'Collect udhaar'})).toBeDisabled();
- await expect(page.getByRole('button',{name:'Record a daily expense'})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'Record a daily expense'})).toBeEnabled();
  await page.getByRole('button',{name:'Sell to a customer'}).click();
  await expect(page.getByText('Fixture Rice')).toBeVisible();
  await page.getByRole('button',{name:'Sell to a customer'}).click();
@@ -26,9 +27,12 @@ async function main(){await new Promise((r,j)=>{server.once('error',j);server.li
  await page.getByRole('button',{name:'Retry the same sale'}).click();
  await expect(page.getByRole('status')).toHaveText('Sale confirmed.');
  const bodies=await page.evaluate(()=>window.__saleBodies);if(bodies.length!==2||bodies[0]!==bodies[1])throw Error('Sale retry changed the request');
+ await page.getByRole('button',{name:'Back'}).click();await page.getByRole('button',{name:'Record a daily expense'}).click();
+ await page.getByLabel('What was the expense?').fill('Fixture rent');await page.getByLabel('Expense category').fill('Rent');await page.getByLabel('Amount').fill('125.50');
+ await page.getByRole('button',{name:'Record expense'}).click();await expect(page.getByRole('status')).toHaveText('Expense confirmed.');
  await page.getByRole('button',{name:'Night mode'}).click();await expect(page.locator('main.dark')).toBeVisible();
  await page.getByRole('button',{name:'اردو'}).click();await expect(page.getByRole('button',{name:'سائن آؤٹ'})).toBeVisible();
  await page.getByRole('button',{name:'سائن آؤٹ'}).click();await expect(page.getByLabel('ای میل پتہ')).toBeVisible();
- console.log('PASS: Windows app screens, fixture sign-in, stock, safe sale retry, Urdu and sign-out.');
+ console.log('PASS: Windows app screens, fixture sign-in, stock, safe sale retry, expense, Urdu and sign-out.');
  }finally{if(browser)await browser.close();server.close()}}
 main().catch(e=>{console.error(e);process.exitCode=1});

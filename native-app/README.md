@@ -4,8 +4,8 @@ This directory contains the first app screens and a shared client for Windows (T
 
 ## Working scope
 
-- Both apps use the shared fixture client: synthetic sign-in, server-derived shop, product catalog, cash or digital sale request, one unchanged in-memory retry after an unknown response, sign-out and access-denial clearing.
-- Both show the existing four dashboard task labels. Sell and stock have initial screens; udhaar collection and expenses are explicitly disabled, not implemented.
+- Both apps use the shared fixture client: synthetic sign-in, server-derived shop, product catalog, sale and expense requests, one unchanged in-memory retry after an unknown response, sign-out and access-denial clearing.
+- Both show the existing four dashboard task labels. Sell, stock and expense have initial test screens; udhaar collection remains explicitly disabled. Expense currently records today's date as returned by the shop's test server, in cash only from the UI.
 - Initial Urdu/right-to-left layout and night-mode controls are present. They still require device and accessibility review.
 - The Android test build deliberately permits cleartext HTTP for disposable loopback fixture testing, while this client refuses non-loopback endpoints. This test-only setting must not be carried into any real-shop build. Android emulator tests use `adb reverse` to keep test servers bound to loopback. The existing `native-pilot/android` runner builds a reviewed snapshot of these app sources and exercises them against disposable fixtures; regenerate and compare it when the app changes.
 - Windows uses bundled UI and a small native bridge whose endpoint, method and body sizes are restricted to the local fixture. It cannot make arbitrary HTTP requests or reach production. The existing `native-pilot/desktop` Windows runner builds a reviewed snapshot of this app's bundled UI and bridge; regenerate and compare that snapshot when the app changes. Historical pilot artifacts remain separate.
@@ -19,6 +19,6 @@ Do not promote these apps for business use. Real authentication, safe session pe
 - `node --test native-app/shared/verdant-client.test.js`
 - `cd native-app/windows && npm ci && npm run build && node verify-ui.cjs` (root Playwright dependencies required)
 - `cd native-app/android && npm ci && npm run sync:shared && npx expo export --platform android` (the sync copies the reviewed shared module into the archive)
-- `native-app/tests/native-app-client.spec.ts` runs only in a disposable checkout after applying `native-pilot/ledger-proof.patch` and copying that test into `tests/e2e`; the existing fixture harness builds Next.js and starts local synthetic Auth, database and photo services. It proves both platform clients share one fixture ledger, including a deliberately lost response followed by a same-request retry. It is not a physical device or production test.
+- `native-app/tests/native-app-client.spec.ts` runs only in a disposable checkout after applying `native-pilot/ledger-proof.patch` and copying that test into `tests/e2e`; the existing fixture harness builds Next.js and starts local synthetic Auth, database and photo services. It proves both platform clients share one fixture ledger, including a deliberately lost response followed by a same-request retry. To test expenses, additionally apply `native-pilot/expenses-proof.patch` and copy `native-app/tests/native-expense-client.spec.ts` into `tests/e2e`. Neither check is a physical device or production test.
 
 No paid plan, store submission, production migration, production deployment or real data is authorized by this directory.

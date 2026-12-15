@@ -66,12 +66,18 @@ def main():
     tap('Password');adb('shell','input','text','Verdant-fixture-owner-2026!');adb('shell','input','keyevent','4')
     tap('Sign in');wait('What do you need to do?',90);mark('Synthetic shop sign-in passed');tap('Sell to a customer')
     tap_rice_sale();tap('Record sale',scroll=True);wait('Sale confirmed',60);mark('Android sale confirmed')
+    adb('shell','input','swipe','500','550','500','1500','350');tap('Back');tap('Record a daily expense',scroll=True)
+    tap('What was the expense?',scroll=True);adb('shell','input','text','Fixture%srent')
+    tap('Expense category',scroll=True);adb('shell','input','text','Rent')
+    tap('Amount',scroll=True);adb('shell','input','text','125.50');adb('shell','input','keyevent','4')
+    tap('Record expense',scroll=True);wait('Expense confirmed',60);mark('Android expense confirmed')
     after=state('state')
-    for key in ['sales','payments','movements','cashbook']:
+    for key in ['sales','payments','movements']:
         if after['counts'][key]!=before['counts'][key]+1:raise AssertionError('Wrong fixture ledger count: '+key)
+    if after['counts']['cashbook']!=before['counts']['cashbook']+2:raise AssertionError('Wrong fixture cashbook count')
     rice=next(p for p in after['products'] if p['id']==before['fixture']['products']['rice'])
     if str(rice['current_stock']) not in ['9','9.000']:raise AssertionError('Unexpected fixture stock')
-    tap('Sign out');wait('Email address');print('PASS: Android fixture sign-in, catalog, sale, shared ledger, and sign-out')
+    adb('shell','input','swipe','500','550','500','1500','350');tap('Sign out');wait('Email address');print('PASS: Android fixture sign-in, catalog, sale, expense, shared ledger, and sign-out')
 
 try:main()
 except Exception as exc:

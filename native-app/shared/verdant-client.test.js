@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createVerdantClient } from './verdant-client.js';
 const id='123e4567-e89b-42d3-a456-426614174000';
 const item={id,name:'Fixture Rice',stock:'10.000',price:'50.00',version:null};
-const state={user:id,shop:id,items:[item]};
+const state={user:id,shop:id,today:'2026-12-15',items:[item]};
 const options={platform:'desktop-fixture',newId:()=>id};
 const ok=x=>new Response(JSON.stringify(x),{status:200,headers:{'Content-Type':'application/json'}});
 const signed={access_token:'header.payload.signature'};
@@ -14,6 +14,7 @@ function fake(overrides={}) {
    if(url.includes('/token?')) return ok(signed);
    if(url.endsWith('/catalog')) return overrides.catalog ? overrides.catalog() : ok(state);
    if(url.endsWith('/sales')) return overrides.sale ? overrides.sale(init) : ok({ok:true,data:{id}});
+   if(url.endsWith('/expenses')) return overrides.expense ? overrides.expense(init) : ok({ok:true,data:{id}});
    throw new Error('unexpected URL'); };
  return {client:createVerdantClient({...options,fetcher}),calls};
 }
@@ -58,4 +59,19 @@ test('validates quantities and prevents accidental local sales without an ID',as
  const {client}=fake();await client.signIn(email,'fixture');
  for(const value of ['0','-1','1e2','1.0001','NaN'])await assert.rejects(client.recordSale(item,value),{code:'INVALID_SALE'});
  assert.equal(client.hasPendingSale(),false);
+});
+test('records an expense using the shop date and retries the unchanged request',async()=>{
+ let count=0;const attempts=[];const {client}=fake({expense:async init=>{attempts.push(init.body);if(!count++)throw Error('lost');return ok({ok:true,data:{id}})}});
+ await client.signIn(email,'fixture');await assert.rejects(client.recordExpense('Shop rent','Rent','100.50'));
+ await assert.rejects(client.recordSale(item,'1'),{code:'SALE_PENDING'});
+ await client.retryAction();assert.equal(attempts.length,2);assert.equal(attempts[0],attempts[1]);
+ const request=JSON.parse(attempts[0]);assert.equal(request.occurred_on,'2026-12-15');assert.equal(request.amount,'100.50');
+ assert.equal(client.hasPendingAction(),false);
+});
+test('rejects invalid expense amounts and requires a shop date',async()=>{
+ const {client}=fake();await client.signIn(email,'fixture');
+ for(const value of ['0','-1','1.001','1e2'])await assert.rejects(client.recordExpense('Shop rent','Rent',value),{code:'INVALID_EXPENSE'});
+ assert.equal(client.hasPendingAction(),false);
+ const noDate=fake({catalog:()=>ok({user:id,shop:id,items:[item]})}).client;await noDate.signIn(email,'fixture');
+ await assert.rejects(noDate.recordExpense('Shop rent','Rent','20'),{code:'DATE_UNAVAILABLE'});
 });

@@ -15,7 +15,8 @@ async fn fixture_request(request: FixtureRequest) -> Result<FixtureResponse, &'s
     let is_auth = request.url == "http://127.0.0.1:54321/auth/v1/token?grant_type=password" && request.method == "POST";
     let is_catalog = request.url == "http://127.0.0.1:3000/api/native/v1/catalog" && request.method == "GET";
     let is_sale = request.url == "http://127.0.0.1:3000/api/native/v1/sales" && request.method == "POST";
-    if !(is_auth || is_catalog || is_sale) { return Err("Endpoint is not allowed in the test app."); }
+    let is_expense = request.url == "http://127.0.0.1:3000/api/native/v1/expenses" && request.method == "POST";
+    if !(is_auth || is_catalog || is_sale || is_expense) { return Err("Endpoint is not allowed in the test app."); }
     if request.body.as_ref().map_or(false, |v| v.len() > 32768) { return Err("Request is too large."); }
     if is_catalog && request.body.is_some() { return Err("Unexpected request body."); }
     let client = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none())

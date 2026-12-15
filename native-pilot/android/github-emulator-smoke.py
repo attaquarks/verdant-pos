@@ -36,6 +36,8 @@ def main():
  mark('Starting isolated backend preparation')
  run(['git','apply','--check','native-pilot/ledger-proof.patch'])
  run(['git','apply','native-pilot/ledger-proof.patch'])
+ run(['git','apply','--check','native-pilot/expenses-proof.patch'])
+ run(['git','apply','native-pilot/expenses-proof.patch'])
  run(['npm','ci'],timeout=360)
  mark('Installed disposable backend dependencies')
  run(['npm','run','build'],timeout=600)
