@@ -1,79 +1,34 @@
-const { chromium, expect } = require("@playwright/test");
-const http = require("node:http");
-const fs = require("node:fs/promises");
-const path = require("node:path");
-const dist = path.join(__dirname, "dist");
-const types = {
-  ".html": "text/html",
-  ".js": "application/javascript",
-  ".css": "text/css",
-  ".svg": "image/svg+xml",
-};
-const srv = http.createServer(async (req, res) => {
-  try {
-    const requestPath = new URL(req.url, "http://127.0.0.1").pathname;
-    const file =
-      requestPath === "/"
-        ? "index.html"
-        : /^\/assets\/[A-Za-z0-9_.-]+$/.test(requestPath)
-          ? requestPath.slice(1)
-          : null;
-    if (!file) {
-      res.writeHead(404).end();
-      return;
-    }
-    const bytes = await fs.readFile(path.join(dist, file));
-    res
-      .writeHead(200, {
-        "Content-Type": types[path.extname(file)] ?? "application/octet-stream",
-      })
-      .end(bytes);
-  } catch {
-    res.writeHead(404).end();
-  }
-});
-async function run() {
-  await new Promise((resolve, reject) => {
-    srv.once("error", reject);
-    srv.listen(0, "127.0.0.1", resolve);
-  });
-  let browser;
-  try {
-    browser = await chromium.launch();
-    const page = await browser.newPage();
-    await page.goto(`http://127.0.0.1:${srv.address().port}`);
-    await expect(
-      page.getByRole("heading", { name: "Verdant POS Cloud Pilot" }),
-    ).toBeVisible();
-    await page.getByRole("button", { name: "Enter demo shop" }).click();
-    await expect(page.getByText("Demo rice • Stock: 10")).toBeVisible();
-    await page.getByRole("button", { name: "View sample photo" }).click();
-    const image = page.getByRole("img", {
-      name: "Illustrated sample rice bag",
-    });
-    await expect(image).toBeVisible();
-    await expect
-      .poll(() => image.evaluate((node) => node.naturalWidth))
-      .toBeGreaterThan(0);
-    await page.getByRole("button", { name: "Record demo sale" }).click();
-    await page.getByRole("button", { name: "Retry same demo sale" }).click();
-    await expect(page.getByRole("status")).toHaveText(
-      "Demo receipt 001 • Stock: 8",
-    );
-    await page.getByRole("button", { name: "Sign out" }).click();
-    await expect(image).toHaveCount(0);
-    await expect(
-      page.getByRole("heading", { name: "Demo shop inventory" }),
-    ).toHaveCount(0);
-    console.log(
-      "PASS: fixture renderer opens, displays sample image, repeats the demo receipt, and hides inventory on sign-out.",
-    );
-  } finally {
-    if (browser) await browser.close();
-    srv.close();
-  }
-}
-run().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+const { chromium, expect } = require('@playwright/test');
+const http = require('node:http'), fs = require('node:fs/promises'), path = require('node:path');
+const dist=path.join(__dirname,'dist');
+const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,'http://localhost').pathname;const f=u==='/'?'index.html':/^\/assets\/[\w.\-]+$/.test(u)?u.slice(1):null;if(!f)return res.writeHead(404).end();const b=await fs.readFile(path.join(dist,f));res.writeHead(200,{'Content-Type':f.endsWith('.js')?'application/javascript':f.endsWith('.css')?'text/css':'text/html'}).end(b);}catch{res.writeHead(404).end();}});
+async function main(){await new Promise((r,j)=>{server.once('error',j);server.listen(0,'127.0.0.1',r)});let browser;try{
+ let opts={};if(process.platform==='linux'){const mod=require('@sparticuz/chromium'),sc=mod.default||mod;opts={executablePath:await sc.executablePath(),args:sc.args.filter(a=>!['--single-process','--disable-web-security','--allow-running-insecure-content','--disable-site-isolation-trials'].includes(a))};}
+ browser=await chromium.launch(opts);const page=await browser.newPage();
+ await page.addInitScript(()=>{let calls=0;window.__saleBodies=[];window.fetch=async(url,init={})=>{
+ const payload=x=>new Response(JSON.stringify(x),{status:200,headers:{'Content-Type':'application/json'}});
+ const item={id:'123e4567-e89b-42d3-a456-426614174000',name:'Fixture Rice',stock:calls?'8.000':'10.000',price:'50.00',version:null};
+ if(String(url).endsWith('/token?grant_type=password'))return payload({access_token:'header.payload.signature'});
+ if(String(url).endsWith('/catalog'))return payload({user:item.id,shop:item.id,items:[item]});
+ if(String(url).endsWith('/sales')){window.__saleBodies.push(init.body);calls++;if(calls===1)throw Error('synthetic network interruption');return payload({ok:true,data:{id:item.id}})}
+ throw Error('Unexpected endpoint');};});
+ await page.goto(`http://127.0.0.1:${server.address().port}`);
+ await page.getByLabel('Email address').fill('owner@verdant-fixture.test');await page.getByLabel('Password').fill('fixture');
+ await page.getByRole('button',{name:'Sign in',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'What do you need to do?'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Collect udhaar'})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'Record a daily expense'})).toBeDisabled();
+ await page.getByRole('button',{name:'Sell to a customer'}).click();
+ await expect(page.getByText('Fixture Rice')).toBeVisible();
+ await page.getByRole('button',{name:'Sell to a customer'}).click();
+ await page.getByLabel('Quantity').fill('2');await page.getByRole('button',{name:'Record sale'}).click();
+ await expect(page.getByRole('button',{name:'Retry the same sale'})).toBeVisible();
+ await page.getByRole('button',{name:'Retry the same sale'}).click();
+ await expect(page.getByRole('status')).toHaveText('Sale confirmed.');
+ const bodies=await page.evaluate(()=>window.__saleBodies);if(bodies.length!==2||bodies[0]!==bodies[1])throw Error('Sale retry changed the request');
+ await page.getByRole('button',{name:'Night mode'}).click();await expect(page.locator('main.dark')).toBeVisible();
+ await page.getByRole('button',{name:'اردو'}).click();await expect(page.getByRole('button',{name:'سائن آؤٹ'})).toBeVisible();
+ await page.getByRole('button',{name:'سائن آؤٹ'}).click();await expect(page.getByLabel('ای میل پتہ')).toBeVisible();
+ console.log('PASS: Windows app screens, fixture sign-in, stock, safe sale retry, Urdu and sign-out.');
+ }finally{if(browser)await browser.close();server.close()}}
+main().catch(e=>{console.error(e);process.exitCode=1});

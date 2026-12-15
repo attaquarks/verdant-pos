@@ -8,7 +8,7 @@ This directory contains the first app screens and a shared client for Windows (T
 - Both show the existing four dashboard task labels. Sell and stock have initial screens; udhaar collection and expenses are explicitly disabled, not implemented.
 - Initial Urdu/right-to-left layout and night-mode controls are present. They still require device and accessibility review.
 - The Android test build deliberately permits cleartext HTTP **only for disposable loopback fixture testing**. This must not be carried into any real-shop build. Android emulator tests use `adb reverse` to keep the test servers bound to loopback.
-- Windows uses bundled UI and a small native bridge whose endpoint, method and body sizes are restricted to the local fixture. It cannot make arbitrary HTTP requests or reach production.
+- Windows uses bundled UI and a small native bridge whose endpoint, method and body sizes are restricted to the local fixture. It cannot make arbitrary HTTP requests or reach production. The existing `native-pilot/desktop` Windows runner builds a reviewed snapshot of this app's bundled UI and bridge; regenerate and compare that snapshot when the app changes. Historical pilot artifacts remain separate.
 
 ## Critical remaining work
 
