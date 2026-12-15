@@ -22,17 +22,17 @@ async function main(){await new Promise((r,j)=>{server.once('error',j);server.li
  await page.getByRole('button',{name:'Sell to a customer'}).click();
  await expect(page.getByText('Fixture Rice')).toBeVisible();
  await page.getByRole('button',{name:'Sell to a customer'}).click();
- await page.getByLabel('Quantity').fill('2');await page.getByRole('button',{name:'Record sale'}).click();
+ await page.getByLabel('Quantity').fill('2');await page.getByLabel('Payment method').selectOption('digital');await page.getByRole('button',{name:'Record sale'}).click();
  await expect(page.getByRole('button',{name:'Retry the same sale'})).toBeVisible();
  await page.getByRole('button',{name:'Retry the same sale'}).click();
  await expect(page.getByRole('status')).toHaveText('Sale confirmed.');
- const bodies=await page.evaluate(()=>window.__saleBodies);if(bodies.length!==2||bodies[0]!==bodies[1])throw Error('Sale retry changed the request');
+ const bodies=await page.evaluate(()=>window.__saleBodies);if(bodies.length!==2||bodies[0]!==bodies[1])throw Error('Sale retry changed the request');if(JSON.parse(bodies[0]).payment_method!=='digital')throw Error('Digital payment was not selected');
  await page.getByRole('button',{name:'Back'}).click();await page.getByRole('button',{name:'Record a daily expense'}).click();
  await page.getByLabel('What was the expense?').fill('Fixture rent');await page.getByLabel('Expense category').fill('Rent');await page.getByLabel('Amount').fill('125.50');
  await page.getByRole('button',{name:'Record expense'}).click();await expect(page.getByRole('status')).toHaveText('Expense confirmed.');
  await page.getByRole('button',{name:'Night mode'}).click();await expect(page.locator('main.dark')).toBeVisible();
  await page.getByRole('button',{name:'اردو'}).click();await expect(page.getByRole('button',{name:'سائن آؤٹ'})).toBeVisible();
  await page.getByRole('button',{name:'سائن آؤٹ'}).click();await expect(page.getByLabel('ای میل پتہ')).toBeVisible();
- console.log('PASS: Windows app screens, fixture sign-in, stock, safe sale retry, expense, Urdu and sign-out.');
+ console.log('PASS: Windows app screens, fixture sign-in, stock, digital sale retry, expense, Urdu and sign-out.');
  }finally{if(browser)await browser.close();server.close()}}
 main().catch(e=>{console.error(e);process.exitCode=1});

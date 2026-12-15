@@ -65,7 +65,7 @@ def main():
     wait('Email address',90);tap('Email address');adb('shell','input','text','owner@verdant-fixture.test')
     tap('Password');adb('shell','input','text','Verdant-fixture-owner-2026!');adb('shell','input','keyevent','4')
     tap('Sign in');wait('What do you need to do?',90);mark('Synthetic shop sign-in passed');tap('Sell to a customer')
-    tap_rice_sale();tap('Record sale',scroll=True);wait('Sale confirmed',60);mark('Android sale confirmed')
+    tap_rice_sale();tap('Digital',scroll=True);tap('Record sale',scroll=True);wait('Sale confirmed',60);mark('Android digital sale confirmed')
     adb('shell','input','swipe','500','550','500','1500','350');tap('Back');tap('Record a daily expense',scroll=True)
     tap('What was the expense?',scroll=True);adb('shell','input','text','Fixture%srent')
     tap('Expense category',scroll=True);adb('shell','input','text','Rent')

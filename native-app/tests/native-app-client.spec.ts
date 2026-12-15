@@ -37,6 +37,14 @@ test('Windows and Android shared client use one isolated stock and sales ledger'
   const afterResponse = await request.get(`${FIXTURE_ORIGIN}/__fixture/state`, { headers });
   const after = await afterResponse.json();
   for (const key of ['sales','payments','movements','cashbook']) expect(after.counts[key]).toBe(before.counts[key] + 1);
+  const digital = await mobile.recordSale(mobileRice,'1','digital');
+  expect(digital.ok).toBe(true);
+  const final = await (await request.get(`${FIXTURE_ORIGIN}/__fixture/state`, {headers})).json();
+  expect(final.counts.sales).toBe(before.counts.sales+2);
+  expect(final.counts.payments).toBe(before.counts.payments+2);
+  expect(final.counts.cashbook).toBe(before.counts.cashbook+2);
+  expect(final.sales.find((s:{id:string})=>s.id===digital.data.id).payment_method).toBe('digital');
+  expect((await windows.catalog()).items.find((p:{id:string})=>p.id===rice.id)?.stock).toBe('7.000');
   windows.signOut(); mobile.signOut();
   await expect(windows.catalog()).rejects.toMatchObject({code:'SIGNED_OUT'});
 });
