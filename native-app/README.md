@@ -12,7 +12,7 @@ This directory contains the first app screens and a shared client for Windows (T
 
 ## Critical remaining work
 
-Do not promote these apps for business use. Real authentication, safe session persistence, reviewed HTTPS API routes, all POS functions, photo upload and display, full translations/accessibility, physical device testing, secure signing and actual release are not complete. Pending sale retries are in memory only; an app crash, sign-out, revoked session or device restart can lose an uncertain request. A durable, reviewed attempt/status design is mandatory before real sales. Native tests do not prove hardware, production backend or financial launch readiness.
+Do not promote these apps for business use. Real authentication, safe session persistence, reviewed HTTPS API routes, all POS functions, photo upload and display, full translations/accessibility, physical device testing, secure signing and actual release are not complete. Pending sale retries are in memory only; an app crash, sign-out, revoked session or device restart can lose an uncertain request. A fixture-only transaction-status prototype and shared lookup method have passed isolated authorization tests; a missing record means UNKNOWN, never proof a transaction failed. It is not yet connected to the app screens or deployed. Protected persistence and full crash-recovery tests are mandatory before real sales. Native tests do not prove hardware, production backend or financial launch readiness.
 
 ## Reproducible development checks
 

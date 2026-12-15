@@ -13,6 +13,7 @@ export function createVerdantClient(options: {
 }): {
   signIn(email: string, password: string): Promise<Catalog>;
   catalog(): Promise<Catalog>;
+  transactionStatus(requestId: string): Promise<{status:'unknown'} | {status:'confirmed'; operation:'post_sale'|'record_expense'; data: {id:string; [key:string]:unknown}}>;
   recordSale(item: Product, quantity: string, payment?: 'cash' | 'digital' | 'credit', customerName?: string): Promise<SaleResult>;
   recordSaleItems(lines: SaleLine[], payment?: 'cash' | 'digital' | 'credit', customerName?: string): Promise<SaleResult>;
   recordExpense(description: string, category: string, amount: string, method?: 'cash' | 'digital'): Promise<SaleResult>;

@@ -95,6 +95,16 @@ export function createVerdantClient({ platform, fetcher = fetch, newId, onSessio
     shopToday = typeof result.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(result.today) ? result.today : null;
     return result;
   }
+  async function transactionStatus(requestId) {
+    if (!UUID.test(requestId || '')) throw new VerdantError('INVALID_REQUEST_ID', 'Invalid transaction reference.');
+    const {response, snapshot} = await request(`/transactions/${requestId}`);
+    const result = await readJSON(response); check(snapshot);
+    if (result?.status === 'unknown') return {status:'unknown'};
+    if (result?.status !== 'confirmed' || !['post_sale','record_expense'].includes(result.operation) ||
+        typeof result.data?.id !== 'string' || !UUID.test(result.data.id))
+      throw new VerdantError('INVALID_RESPONSE', 'The transaction status could not be read.');
+    return result;
+  }
   async function sendPending() {
     if (sending) throw new VerdantError('SALE_IN_PROGRESS', 'Please wait for the transaction to finish.');
     if (!pending) throw new VerdantError('NO_PENDING_SALE', 'There is no transaction to retry.');
@@ -155,7 +165,7 @@ export function createVerdantClient({ platform, fetcher = fetch, newId, onSessio
       category: category.trim(), amount: String(amount), method, occurred_on: shopToday }) };
     return sendPending();
   }
-  return Object.freeze({ signIn, catalog, recordSale, recordSaleItems, recordExpense, retrySale: sendPending, retryAction: sendPending,
+  return Object.freeze({ signIn, catalog, transactionStatus, recordSale, recordSaleItems, recordExpense, retrySale: sendPending, retryAction: sendPending,
     signOut: () => reset(true), hasPendingSale: () => pending !== null, hasPendingAction: () => pending !== null,
     pendingKind: () => pending ? (pending.route === '/expenses' ? 'expense' : 'sale') : null });
 }

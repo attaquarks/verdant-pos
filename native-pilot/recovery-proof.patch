@@ -1,0 +1,47 @@
+diff --git a/tests/e2e/fixture-server.ts b/tests/e2e/fixture-server.ts
+--- a/tests/e2e/fixture-server.ts
++++ b/tests/e2e/fixture-server.ts
+@@ -50,6 +50,7 @@
+   "sale_adjustments",
+   "cashbook_entries",
+   "expenses",
++  "idempotency_keys",
+ ]);
+ type SqlType = "uuid" | "text" | "jsonb" | "integer" | "numeric" | "timestamptz" | "date";
+ type RpcArgument = readonly [string, SqlType];
+diff --git a/src/app/api/native/v1/transactions/[id]/route.ts b/src/app/api/native/v1/transactions/[id]/route.ts
+new file mode 100644
+--- /dev/null
++++ b/src/app/api/native/v1/transactions/[id]/route.ts
+@@ -0,0 +1,31 @@
++import { z } from 'zod';
++import { AppError, databaseError } from '@/lib/errors';
++import { errorResponse, json } from '@/lib/http';
++import { nativeFixtureContext } from '@/lib/native-spike-context';
++
++// Fixture only. A missing row is UNKNOWN, not proof the operation failed:
++// a transaction can still be in flight or temporarily invisible.
++export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
++  try {
++    const { supabase, shop, user } = await nativeFixtureContext(request);
++    const { id } = await context.params;
++    if (!z.uuid().safeParse(id).success) throw new AppError('Invalid request reference.', 400);
++    const result = await supabase.from('idempotency_keys')
++      .select('operation,response').eq('shop_id', shop.id).eq('user_id', user.id)
++      .eq('request_id', id).limit(1);
++    if (result.error) throw databaseError(result.error);
++    const row = result.data?.[0];
++    const validOperation = row?.operation === 'post_sale' || row?.operation === 'record_expense';
++    const body = validOperation && row?.response && typeof row.response === 'object' && !Array.isArray(row.response)
++      ? { status: 'confirmed', operation: row.operation, data: row.response }
++      : { status: 'unknown' };
++    const response = json(body);
++    response.headers.set('Vary', 'Authorization');
++    return response;
++  } catch (error) {
++    const response = errorResponse(error);
++    response.headers.set('Cache-Control', 'private, no-store');
++    response.headers.set('Vary', 'Authorization');
++    return response;
++  }
++}

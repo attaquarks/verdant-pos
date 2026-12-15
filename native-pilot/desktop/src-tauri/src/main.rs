@@ -16,9 +16,13 @@ async fn fixture_request(request: FixtureRequest) -> Result<FixtureResponse, &'s
     let is_catalog = request.url == "http://127.0.0.1:3000/api/native/v1/catalog" && request.method == "GET";
     let is_sale = request.url == "http://127.0.0.1:3000/api/native/v1/sales" && request.method == "POST";
     let is_expense = request.url == "http://127.0.0.1:3000/api/native/v1/expenses" && request.method == "POST";
-    if !(is_auth || is_catalog || is_sale || is_expense) { return Err("Endpoint is not allowed in the test app."); }
+    let is_status = request.method == "GET" && request.url.strip_prefix("http://127.0.0.1:3000/api/native/v1/transactions/")
+        .map_or(false, |id| id.len() == 36 && id.bytes().enumerate().all(|(i, b)| {
+            if [8, 13, 18, 23].contains(&i) { b == b'-' } else { b.is_ascii_hexdigit() }
+        }));
+    if !(is_auth || is_catalog || is_sale || is_expense || is_status) { return Err("Endpoint is not allowed in the test app."); }
     if request.body.as_ref().map_or(false, |v| v.len() > 32768) { return Err("Request is too large."); }
-    if is_catalog && request.body.is_some() { return Err("Unexpected request body."); }
+    if (is_catalog || is_status) && request.body.is_some() { return Err("Unexpected request body."); }
     let client = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(15)).build().map_err(|_| "Test connection unavailable.")?;
     let mut req = if request.method == "POST" { client.post(&request.url) } else { client.get(&request.url) };

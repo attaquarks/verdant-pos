@@ -16,6 +16,7 @@ function fake(overrides={}) {
    if(url.endsWith('/catalog')) return overrides.catalog ? overrides.catalog() : ok(state);
    if(url.endsWith('/sales')) return overrides.sale ? overrides.sale(init) : ok({ok:true,data:{id}});
    if(url.endsWith('/expenses')) return overrides.expense ? overrides.expense(init) : ok({ok:true,data:{id}});
+   if(url.includes('/transactions/')) return overrides.status ? overrides.status() : ok({status:'unknown'});
    throw new Error('unexpected URL'); };
  return {client:createVerdantClient({...options,fetcher}),calls};
 }
@@ -104,6 +105,16 @@ test('validates quantities and prevents accidental local sales without an ID',as
  const {client}=fake();await client.signIn(email,'fixture');
  for(const value of ['0','-1','1e2','1.0001','NaN'])await assert.rejects(client.recordSale(item,value),{code:'INVALID_SALE'});
  assert.equal(client.hasPendingSale(),false);
+});
+test('checks transaction status without treating an unknown request as failed',async()=>{
+ const {client,calls}=fake();await client.signIn(email,'fixture');
+ assert.deepEqual(await client.transactionStatus(id),{status:'unknown'});
+ await assert.rejects(client.transactionStatus('invalid'),{code:'INVALID_REQUEST_ID'});
+ assert.equal(calls.filter(x=>x.url.includes('/transactions/')).length,1);
+ const confirmed=fake({status:()=>ok({status:'confirmed',operation:'post_sale',data:{id}})}).client;
+ await confirmed.signIn(email,'fixture');assert.equal((await confirmed.transactionStatus(id)).status,'confirmed');
+ const malformed=fake({status:()=>ok({status:'failed'})}).client;
+ await malformed.signIn(email,'fixture');await assert.rejects(malformed.transactionStatus(id),{code:'INVALID_RESPONSE'});
 });
 test('records an expense using the shop date and retries the unchanged request',async()=>{
  let count=0;const attempts=[];const {client}=fake({expense:async init=>{attempts.push(init.body);if(!count++)throw Error('lost');return ok({ok:true,data:{id}})}});
