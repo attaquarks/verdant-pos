@@ -57,6 +57,23 @@ def tap_rice_sale():
 
 def mark(message):print('::notice title=Verdant Android test::'+message,flush=True)
 
+def diagnose_signin():
+    # Do not print field contents, tokens or the full screen. Only identify known
+    # static status messages and aggregate counts from the synthetic fixture.
+    try:
+        root=snapshot()
+        known=['Network request failed','Could not sign in to the test shop.',
+               'The stock response was invalid.','The sign-in response was invalid.',
+               'Shop access ended. Sign in again.','Only synthetic test accounts can sign in here.',
+               'Connection needed to continue.','Sign in','Please wait']
+        visible=[label for label in known if find(root,label) is not None]
+        mark('Sign-in screen state: '+(', '.join(visible) if visible else 'none of the known labels'))
+    except Exception:mark('Sign-in screen state unavailable')
+    try:
+        calls=state('state').get('calls',{})
+        mark('Fixture request counts: '+', '.join(k+'='+str(calls.get(k,0)) for k in ['signIn','getUser','reads','rejected']))
+    except Exception:mark('Fixture request counts unavailable')
+
 def main():
     before=state('reset','POST');mark('Reset synthetic shop')
     if not APK.is_file():raise AssertionError('Test APK was not built')
@@ -64,7 +81,16 @@ def main():
     adb('install','-r',str(APK),timeout=120);adb('shell','am','start','-W','-n',APP+'/.MainActivity');mark('Installed and opened Android app')
     wait('Email address',90);tap('Email address');adb('shell','input','text','owner@verdant-fixture.test')
     tap('Password');adb('shell','input','text','Verdant-fixture-owner-2026!');adb('shell','input','keyevent','4')
-    tap('Sign in');wait('What do you need to do?',90);mark('Synthetic shop sign-in passed');tap('Sell to a customer')
+    try:
+        root=snapshot();fields=[n for n in root.iter('node') if n.get('content-desc','').casefold()=='email address']
+        mark('Synthetic email field matches: '+str(any(n.get('text','').lower()=='owner@verdant-fixture.test' for n in fields)))
+    except Exception:mark('Synthetic email field check unavailable')
+    tap('Sign in')
+    try:wait('What do you need to do?',90)
+    except AssertionError:
+        diagnose_signin()
+        raise
+    mark('Synthetic shop sign-in passed');tap('Sell to a customer')
     tap_rice_sale();tap('Digital',scroll=True);tap('Record sale',scroll=True);wait('Sale confirmed',60);mark('Android digital sale confirmed')
     adb('shell','input','swipe','500','550','500','1500','350');tap('Back');tap('Record a daily expense',scroll=True)
     tap('What was the expense?',scroll=True);adb('shell','input','text','Fixture%srent')

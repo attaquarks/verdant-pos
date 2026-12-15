@@ -1,2 +1,2 @@
-Run the isolated Android app test, including stage-specific failure diagnostics.
-No production data, paid services, or Expo workflow jobs.
+Run updated Android app login, digital sale and expense test with safe sign-in diagnostics.
+Fixture-only; no production or paid services.
