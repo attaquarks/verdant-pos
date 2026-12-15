@@ -4,11 +4,21 @@
     "slug": "verdant-pos-cloud-pilot",
     "version": "0.1.0",
     "orientation": "portrait",
-    "platforms": ["android"],
+    "platforms": [
+      "android"
+    ],
     "android": {
       "package": "com.verdantpos.cloudpilot.android",
       "allowBackup": false
     },
-    "updates": { "enabled": false }
+    "updates": {
+      "enabled": false
+    },
+    "extra": {
+      "eas": {
+        "projectId": "e33bff7d-1438-43f7-ab80-c82dc3ce91d0"
+      }
+    },
+    "owner": "attabalor"
   }
 }
