@@ -91,7 +91,7 @@ def main():
         diagnose_signin()
         raise
     mark('Synthetic shop sign-in passed');tap('Sell to a customer')
-    tap_rice_sale();tap('Digital',scroll=True);tap('Record sale',scroll=True);wait('Sale confirmed',60);mark('Android digital sale confirmed')
+    tap_rice_sale();tap('Add to sale',scroll=True);tap('Digital',scroll=True);tap('Record sale',scroll=True);wait('Sale confirmed',60);mark('Android digital sale confirmed')
     adb('shell','input','swipe','500','550','500','1500','350');tap('Back');tap('Record a daily expense',scroll=True)
     tap('What was the expense?',scroll=True);adb('shell','input','text','Fixture%srent')
     tap('Expense category',scroll=True);adb('shell','input','text','Rent')

@@ -2,7 +2,9 @@ export type FixturePlatform = 'desktop-fixture' | 'android-emulator';
 export type Product = { id: string; name: string; stock: string; price: string; version: string | null };
 export type Catalog = { user: string; shop: string; today?: string; items: Product[] };
 export type SaleResult = { ok: true; data: { id: string; [key: string]: unknown } };
+export type SaleLine = { item: Product; quantity: string };
 export class VerdantError extends Error { code: string; constructor(code: string, message: string); }
+export function saleTotal(lines: SaleLine[]): string;
 export function createVerdantClient(options: {
   platform: FixturePlatform;
   fetcher?: typeof fetch;
@@ -12,6 +14,7 @@ export function createVerdantClient(options: {
   signIn(email: string, password: string): Promise<Catalog>;
   catalog(): Promise<Catalog>;
   recordSale(item: Product, quantity: string, payment?: 'cash' | 'digital'): Promise<SaleResult>;
+  recordSaleItems(lines: SaleLine[], payment?: 'cash' | 'digital'): Promise<SaleResult>;
   recordExpense(description: string, category: string, amount: string, method?: 'cash' | 'digital'): Promise<SaleResult>;
   retrySale(): Promise<SaleResult>;
   retryAction(): Promise<SaleResult>;

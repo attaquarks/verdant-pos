@@ -3,11 +3,35 @@
 // shop data are stored on disk; future hosted access needs a separate security review.
 const FIXTURE_KEY = 'sb_publishable_verdant_e2e_local_only';
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
-const QUANTITY = /^(?:0|[1-9]\d{0,7})(?:\.\d{1,3})?$/;
-const PRICE = /^(?:0|[1-9]\d{0,9})(?:\.\d{1,2})?$/;
+const QUANTITY = /^(?:0|[1-9]\d{0,8})(?:\.\d{1,3})?$/;
+const PRICE = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/;
+const MAX_CENTS = BigInt('99999999999999');
 
 export class VerdantError extends Error {
   constructor(code, message) { super(message); this.name = 'VerdantError'; this.code = code; }
+}
+
+// Match the existing ledger: round each line half-up to paisa, then sum.
+// Integer arithmetic avoids floating-point rounding errors for large amounts.
+export function saleTotal(lines) {
+  if (!Array.isArray(lines) || !lines.length || lines.length > 100) throw new VerdantError('INVALID_SALE', 'Add at least one product.');
+  let total = BigInt(0); const seen = new Set();
+  const fixed = (value, scale) => { const [whole, fraction = ''] = String(value).split('.'); return BigInt(whole + fraction.padEnd(scale, '0')); };
+  for (const line of lines) {
+    const item = line?.item, quantity = String(line?.quantity ?? ''), price = String(item?.price ?? '');
+    if (!item || !UUID.test(item.id || '') || seen.has(item.id) || !QUANTITY.test(quantity) ||
+        !PRICE.test(price) || !/[1-9]/.test(quantity) || !QUANTITY.test(String(item.stock ?? '')))
+      throw new VerdantError('INVALID_SALE', 'Check the products and quantities.');
+    if (fixed(quantity, 3) > fixed(String(item.stock), 3))
+      throw new VerdantError('INSUFFICIENT_STOCK', 'The quantity is greater than the available stock.');
+    seen.add(item.id);
+    const cents = (fixed(quantity, 3) * fixed(price, 2) + BigInt(500)) / BigInt(1000);
+    if (cents > MAX_CENTS) throw new VerdantError('INVALID_SALE', 'Sale amount is too large.');
+    total += cents;
+    if (total > MAX_CENTS) throw new VerdantError('INVALID_SALE', 'Sale amount is too large.');
+  }
+  const raw = total.toString().padStart(3, '0');
+  return raw.slice(0, -2) + '.' + raw.slice(-2);
 }
 
 export function createVerdantClient({ platform, fetcher = fetch, newId, onSessionEnd = () => {} }) {
@@ -72,8 +96,8 @@ export function createVerdantClient({ platform, fetcher = fetch, newId, onSessio
     return result;
   }
   async function sendPending() {
-    if (!pending) throw new VerdantError('NO_PENDING_SALE', 'There is no transaction to retry.');
     if (sending) throw new VerdantError('SALE_IN_PROGRESS', 'Please wait for the transaction to finish.');
+    if (!pending) throw new VerdantError('NO_PENDING_SALE', 'There is no transaction to retry.');
     const { body, route } = pending, snapshot = generation; sending = true;
     try {
       const { response } = await request(route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
@@ -83,24 +107,39 @@ export function createVerdantClient({ platform, fetcher = fetch, newId, onSessio
       pending = null; return result;
     } finally { if (snapshot === generation) sending = false; }
   }
-  async function recordSale(item, quantity, payment = 'cash') {
+  async function recordSaleItems(lines, payment = 'cash') {
     if (!token) throw new VerdantError('SIGNED_OUT', 'Sign in to continue.');
-    if (pending) throw new VerdantError('SALE_PENDING', 'Retry the previous sale before starting another.');
-    if (!item || !UUID.test(item.id || '') || !PRICE.test(String(item.price)) || !QUANTITY.test(String(quantity)) ||
-        Number(quantity) <= 0 || !['cash', 'digital'].includes(payment))
-      throw new VerdantError('INVALID_SALE', 'Check the product and quantity.');
-    const requestId = newId();
-    if (!UUID.test(requestId || '')) throw new VerdantError('NO_SALE_ID', 'Could not safely start the sale.');
-    // Preserve this exact request in memory until the server confirms it. Never
-    // create a new request ID for an ambiguous retry. No offline sales queue.
-    pending = { route: '/sales', body: JSON.stringify({ request_id: requestId, items: [{ product_id: item.id, quantity: String(quantity),
-      unit_price: String(item.price), discount: '0' }], payment_method: payment,
-      customer_name: null, customer_contact: null, note: null }) };
+    if (pending || sending) throw new VerdantError('SALE_PENDING', 'Finish the previous transaction before starting another.');
+    saleTotal(lines);
+    if (!['cash', 'digital'].includes(payment)) throw new VerdantError('INVALID_SALE', 'Check the payment method.');
+    // Freeze the draft before awaiting the current catalog, so a UI change cannot
+    // modify the request after review. Only the server chooses the active shop.
+    const draft = lines.map(({item, quantity}) => ({item:{...item}, quantity:String(quantity)}));
+    const snapshot = generation; sending = true;
+    try {
+      const latest = await catalog(); check(snapshot);
+      const checked = draft.map(line => {
+        const current = latest.items.find(item => item.id === line.item.id);
+        if (!current || current.price !== line.item.price)
+          throw new VerdantError('PRODUCT_CHANGED', 'A product or price changed. Refresh and review the sale.');
+        return {item:current, quantity:line.quantity};
+      });
+      saleTotal(checked); // Verify current stock, using exact integer arithmetic.
+      const requestId = newId();
+      if (!UUID.test(requestId || '')) throw new VerdantError('NO_SALE_ID', 'Could not safely start the sale.');
+      // Preserve this exact request until confirmed. No offline sales queue.
+      pending = { route: '/sales', body: JSON.stringify({ request_id: requestId,
+        items: checked.map(({item, quantity}) => ({product_id:item.id, quantity,unit_price:String(item.price),discount:'0'})),
+        payment_method: payment, customer_name: null, customer_contact: null, note: null }) };
+    } finally { if (snapshot === generation) sending = false; }
     return sendPending();
+  }
+  async function recordSale(item, quantity, payment = 'cash') {
+    return recordSaleItems([{item, quantity}], payment);
   }
   async function recordExpense(description, category, amount, method = 'cash') {
     if (!token) throw new VerdantError('SIGNED_OUT', 'Sign in to continue.');
-    if (pending) throw new VerdantError('SALE_PENDING', 'Retry the previous transaction before starting another.');
+    if (pending || sending) throw new VerdantError('SALE_PENDING', 'Finish the previous transaction before starting another.');
     if (!shopToday) throw new VerdantError('DATE_UNAVAILABLE', 'Refresh the shop before recording an expense.');
     if (typeof description !== 'string' || description.trim().length < 3 || description.trim().length > 240 ||
         typeof category !== 'string' || !category.trim() || category.trim().length > 80 ||
@@ -113,7 +152,7 @@ export function createVerdantClient({ platform, fetcher = fetch, newId, onSessio
       category: category.trim(), amount: String(amount), method, occurred_on: shopToday }) };
     return sendPending();
   }
-  return Object.freeze({ signIn, catalog, recordSale, recordExpense, retrySale: sendPending, retryAction: sendPending,
+  return Object.freeze({ signIn, catalog, recordSale, recordSaleItems, recordExpense, retrySale: sendPending, retryAction: sendPending,
     signOut: () => reset(true), hasPendingSale: () => pending !== null, hasPendingAction: () => pending !== null,
     pendingKind: () => pending ? (pending.route === '/expenses' ? 'expense' : 'sale') : null });
 }

@@ -8,8 +8,9 @@ async function main(){await new Promise((r,j)=>{server.once('error',j);server.li
  await page.addInitScript(()=>{let calls=0;window.__saleBodies=[];window.fetch=async(url,init={})=>{
  const payload=x=>new Response(JSON.stringify(x),{status:200,headers:{'Content-Type':'application/json'}});
  const item={id:'123e4567-e89b-42d3-a456-426614174000',name:'Fixture Rice',stock:calls?'8.000':'10.000',price:'50.00',version:null};
+ const other={...item,id:'123e4567-e89b-42d3-a456-426614174001',name:'Fixture Soap',price:'3.50'};
  if(String(url).endsWith('/token?grant_type=password'))return payload({access_token:'header.payload.signature'});
- if(String(url).endsWith('/catalog'))return payload({user:item.id,shop:item.id,today:'2026-12-15',items:[item]});
+ if(String(url).endsWith('/catalog'))return payload({user:item.id,shop:item.id,today:'2026-12-15',items:[item,other]});
  if(String(url).endsWith('/sales')){window.__saleBodies.push(init.body);calls++;if(calls===1)throw Error('synthetic network interruption');return payload({ok:true,data:{id:item.id}})}
  if(String(url).endsWith('/expenses'))return payload({ok:true,data:{id:item.id}});
  throw Error('Unexpected endpoint');};});
@@ -21,12 +22,14 @@ async function main(){await new Promise((r,j)=>{server.once('error',j);server.li
  await expect(page.getByRole('button',{name:'Record a daily expense'})).toBeEnabled();
  await page.getByRole('button',{name:'Sell to a customer'}).click();
  await expect(page.getByText('Fixture Rice')).toBeVisible();
- await page.getByRole('button',{name:'Sell to a customer'}).click();
- await page.getByLabel('Quantity').fill('2');await page.getByLabel('Payment method').selectOption('digital');await page.getByRole('button',{name:'Record sale'}).click();
+ await page.locator('.product').filter({hasText:'Fixture Rice'}).getByRole('button',{name:'Sell to a customer'}).click();
+ await page.getByLabel('Quantity').fill('2');await page.getByRole('button',{name:'Add to sale'}).click();
+ await page.locator('.product').filter({hasText:'Fixture Soap'}).getByRole('button',{name:'Sell to a customer'}).click();await page.getByRole('button',{name:'Add to sale'}).click();
+ await expect(page.getByText('Total: Rs 103.50')).toBeVisible();await page.getByLabel('Payment method').selectOption('digital');await page.getByRole('button',{name:'Record sale'}).click();
  await expect(page.getByRole('button',{name:'Retry the same sale'})).toBeVisible();
  await page.getByRole('button',{name:'Retry the same sale'}).click();
  await expect(page.getByRole('status')).toHaveText('Sale confirmed.');
- const bodies=await page.evaluate(()=>window.__saleBodies);if(bodies.length!==2||bodies[0]!==bodies[1])throw Error('Sale retry changed the request');if(JSON.parse(bodies[0]).payment_method!=='digital')throw Error('Digital payment was not selected');
+ const bodies=await page.evaluate(()=>window.__saleBodies);if(bodies.length!==2||bodies[0]!==bodies[1])throw Error('Sale retry changed the request');if(JSON.parse(bodies[0]).payment_method!=='digital'||JSON.parse(bodies[0]).items.length!==2)throw Error('Digital multi-item payment was not selected');
  await page.getByRole('button',{name:'Back'}).click();await page.getByRole('button',{name:'Record a daily expense'}).click();
  await page.getByLabel('What was the expense?').fill('Fixture rent');await page.getByLabel('Expense category').fill('Rent');await page.getByLabel('Amount').fill('125.50');
  await page.getByRole('button',{name:'Record expense'}).click();await expect(page.getByRole('status')).toHaveText('Expense confirmed.');

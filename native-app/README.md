@@ -4,7 +4,7 @@ This directory contains the first app screens and a shared client for Windows (T
 
 ## Working scope
 
-- Both apps use the shared fixture client: synthetic sign-in, server-derived shop, product catalog, sale and expense requests, one unchanged in-memory retry after an unknown response, sign-out and access-denial clearing.
+- Both apps use the shared fixture client: synthetic sign-in, server-derived shop, product catalog, multi-product sale and expense requests, one unchanged in-memory retry after an unknown response, sign-out and access-denial clearing. Sale totals use integer arithmetic with the same per-line half-up rounding and amount limit as the existing ledger; the latest test catalog is checked again for price and stock before posting.
 - Both show the existing four dashboard task labels. Sell, stock and expense have initial test screens; udhaar collection remains explicitly disabled. Expenses use today's date as returned by the shop's test server, with a cash or digital payment choice.
 - Initial Urdu/right-to-left layout and night-mode controls are present. They still require device and accessibility review.
 - The Android test build deliberately permits cleartext HTTP for disposable loopback fixture testing, while this client refuses non-loopback endpoints. This test-only setting must not be carried into any real-shop build. Android emulator tests use `adb reverse` to keep test servers bound to loopback. The existing `native-pilot/android` runner builds a reviewed snapshot of these app sources and exercises them against disposable fixtures; regenerate and compare it when the app changes.

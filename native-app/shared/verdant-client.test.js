@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createVerdantClient } from './verdant-client.js';
+import { createVerdantClient, saleTotal } from './verdant-client.js';
+import Decimal from 'decimal.js';
 const id='123e4567-e89b-42d3-a456-426614174000';
 const item={id,name:'Fixture Rice',stock:'10.000',price:'50.00',version:null};
 const state={user:id,shop:id,today:'2026-12-15',items:[item]};
@@ -40,7 +41,8 @@ test('an ambiguous sale retries precisely the same request and blocks a new one'
 test('concurrent retries cannot send the same pending sale twice',async()=>{
  let resolve;let count=0;const {client}=fake({sale:()=>{count++;return new Promise(r=>{resolve=r})}});
  await client.signIn(email,'fixture');const first=client.recordSale(item,'1');
- await assert.rejects(client.retrySale(),{code:'SALE_IN_PROGRESS'});assert.equal(count,1);
+ await assert.rejects(client.retrySale(),{code:'SALE_IN_PROGRESS'});
+ while(!resolve)await new Promise(r=>setImmediate(r));assert.equal(count,1);
  resolve(ok({ok:true,data:{id}}));await first;
 });
 test('access denial signs out and clears pending sale',async()=>{
@@ -54,6 +56,39 @@ test('late responses cannot restore a signed-out session',async()=>{
  const login=client.signIn(email,'fixture');while(!resolve)await new Promise(r=>setImmediate(r));
  client.signOut();resolve(ok(state));await assert.rejects(login,{code:'SESSION_CHANGED'});
  await assert.rejects(client.catalog(),{code:'SIGNED_OUT'});
+});
+test('calculates multi-product totals exactly like the existing ledger',()=>{
+ const other={...item,id:'123e4567-e89b-42d3-a456-426614174001',price:'1.01'};
+ assert.equal(saleTotal([{item:{...item,price:'0.05'},quantity:'0.100'},{item:other,quantity:'1.000'}]),'1.02');
+ assert.equal(saleTotal([{item:{...item,price:'999999999999.99'},quantity:'1'}]),'999999999999.99');
+ assert.equal(saleTotal([{item:{...item,price:'0.01',stock:'999999999.999'},quantity:'999999999.999'}]),'10000000.00');
+ assert.throws(()=>saleTotal([{item,quantity:'10.001'}]),{code:'INSUFFICIENT_STOCK'});
+ assert.throws(()=>saleTotal([{item:{...item,price:'999999999999.99'},quantity:'1.001'}]),{code:'INVALID_SALE'});
+ assert.throws(()=>saleTotal([{item,quantity:'1'},{item,quantity:'1'}]),{code:'INVALID_SALE'});
+ const D=Decimal.clone({precision:40,rounding:Decimal.ROUND_HALF_UP});let seed=17;
+ const rnd=n=>{seed=(seed*48271)%2147483647;return seed%n};
+ for(let n=0;n<500;n++){
+  const q=(rnd(999999)+1).toString(), p=rnd(999999).toString();
+  const quantity=`${q.slice(0,-3)||'0'}.${q.slice(-3).padStart(3,'0')}`;
+  const price=`${p.slice(0,-2)||'0'}.${p.slice(-2).padStart(2,'0')}`;
+  const expected=new D(quantity).mul(price).toDecimalPlaces(2).toFixed(2);
+  assert.equal(saleTotal([{item:{...item,price,stock:'999999999.999'},quantity}]),expected);
+ }
+});
+test('records multiple products in one transaction',async()=>{
+ const other={...item,id:'123e4567-e89b-42d3-a456-426614174001'};
+ const {client,calls}=fake({catalog:()=>ok({...state,items:[item,other]})});await client.signIn(email,'fixture');
+ await client.recordSaleItems([{item,quantity:'2'},{item:other,quantity:'1'}],'digital');
+ const body=JSON.parse(calls.find(x=>x.url.endsWith('/sales')).init.body);
+ assert.equal(body.items.length,2);assert.equal(body.payment_method,'digital');
+ assert.equal(body.items[0].product_id,item.id);assert.equal(body.items[1].product_id,other.id);
+});
+test('refuses changed prices or reduced stock before sending any sale',async()=>{
+ for(const changed of [{...item,price:'55.00'},{...item,stock:'0.500'}]){
+  let count=0;const {client,calls}=fake({catalog:()=>ok({...state,items:[count++?changed:item]})});
+  await client.signIn(email,'fixture');await assert.rejects(client.recordSale(item,'1'));
+  assert.equal(calls.filter(x=>x.url.endsWith('/sales')).length,0);assert.equal(client.hasPendingAction(),false);
+ }
 });
 test('validates quantities and prevents accidental local sales without an ID',async()=>{
  const {client}=fake();await client.signIn(email,'fixture');
