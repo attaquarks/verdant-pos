@@ -1,0 +1,48 @@
+diff --git a/src/app/api/native/v1/credits/route.ts b/src/app/api/native/v1/credits/route.ts
+new file mode 100644
+--- /dev/null
++++ b/src/app/api/native/v1/credits/route.ts
+@@ -0,0 +1,43 @@
++import { AppError, databaseError } from '@/lib/errors';
++import { errorResponse, json, readLimitedJSON } from '@/lib/http';
++import { nativeFixtureContext } from '@/lib/native-spike-context';
++import { Exact } from '@/lib/money';
++import { actionSchemas } from '@/lib/validation';
++
++const PAGE_SIZE=25;
++// Test-only: each request passes the loopback guard and derives shop/user server-side.
++export async function GET(request: Request) {
++  try {
++    const {supabase,shop}=await nativeFixtureContext(request);
++    const params=new URL(request.url).searchParams;
++    if ([...params.keys()].some(k=>k!=='page') || params.getAll('page').length>1)
++      throw new AppError('Invalid page.',400);
++    const raw=params.get('page') ?? '1';
++    if (!/^[1-9]\d{0,3}$/.test(raw) || Number(raw)>1000) throw new AppError('Invalid page.',400);
++    const page=Number(raw),start=(page-1)*PAGE_SIZE;
++    const result=await supabase.from('sales_ledger').select('id,reference,customer_name,balance_due,occurred_at')
++      .eq('shop_id',shop.id).eq('payment_method','credit').gt('balance_due',0)
++      .order('occurred_at',{ascending:false}).order('id').range(start,start+PAGE_SIZE);
++    if(result.error)throw databaseError(result.error);
++    const rows=result.data ?? [];
++    return json({page,has_more:rows.length>PAGE_SIZE,items:rows.slice(0,PAGE_SIZE).map(row=>({
++      id:row.id,reference:row.reference,customer:row.customer_name,
++      balance:new Exact(row.balance_due).toFixed(2),occurred_at:row.occurred_at,
++    }))});
++  } catch(error) { return errorResponse(error); }
++}
++export async function POST(request: Request) {
++  try {
++    const {supabase,shop}=await nativeFixtureContext(request);
++    if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? ''))
++      throw new AppError('Use an application/json request.',415);
++    const parsed=actionSchemas.collect.safeParse(await readLimitedJSON(request));
++    if(!parsed.success)throw new AppError('Invalid collection.',400);
++    const data=parsed.data;
++    const result=await supabase.rpc('collect_payment',{p_shop_id:shop.id,p_request_id:data.request_id,
++      p_sale_id:data.sale_id,p_amount:data.amount,p_method:data.method,p_note:data.note});
++    if(result.error)throw databaseError(result.error);
++    if(!result.data || typeof result.data!=='object')throw new AppError('Payment not confirmed. Retry unchanged.',503);
++    return json({ok:true,data:result.data});
++  } catch(error) { return errorResponse(error); }
++}

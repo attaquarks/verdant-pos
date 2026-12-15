@@ -5,7 +5,7 @@ const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,'htt
 async function main(){await new Promise((r,j)=>{server.once('error',j);server.listen(0,'127.0.0.1',r)});let browser;try{
  let opts={};if(process.platform==='linux'){const mod=require('@sparticuz/chromium'),sc=mod.default||mod;opts={executablePath:await sc.executablePath(),args:sc.args.filter(a=>!['--single-process','--disable-web-security','--allow-running-insecure-content','--disable-site-isolation-trials'].includes(a))};}
  browser=await chromium.launch(opts);const page=await browser.newPage();
- await page.addInitScript(()=>{let calls=0;window.__saleBodies=[];window.fetch=async(url,init={})=>{
+ await page.addInitScript(()=>{let calls=0,collectionCalls=0,balance='7.00';window.__saleBodies=[];window.__collectionBodies=[];window.fetch=async(url,init={})=>{
  const payload=x=>new Response(JSON.stringify(x),{status:200,headers:{'Content-Type':'application/json'}});
  const item={id:'123e4567-e89b-42d3-a456-426614174000',name:'Fixture Rice',stock:calls?'8.000':'10.000',price:'50.00',version:null};
  const other={...item,id:'123e4567-e89b-42d3-a456-426614174001',name:'Fixture Soap',price:'3.50'};
@@ -13,12 +13,14 @@ async function main(){await new Promise((r,j)=>{server.once('error',j);server.li
  if(String(url).endsWith('/catalog'))return payload({user:item.id,shop:item.id,today:'2026-12-15',items:[item,other]});
  if(String(url).endsWith('/sales')){window.__saleBodies.push(init.body);calls++;if(calls===1)throw Error('synthetic network interruption');return payload({ok:true,data:{id:item.id}})}
  if(String(url).endsWith('/expenses'))return payload({ok:true,data:{id:item.id}});
+ if(String(url).includes('/credits?page='))return payload({page:1,has_more:false,items:[{id:item.id,reference:'S-FIXTURE',customer:'Fixture Customer',balance,occurred_at:'2026-12-15T00:00:00Z'}]});
+ if(String(url).endsWith('/credits')){window.__collectionBodies.push(init.body);collectionCalls++;if(collectionCalls===1){balance='4.50';throw Error('synthetic network interruption')}return payload({ok:true,data:{id:item.id}})}
  throw Error('Unexpected endpoint');};});
  await page.goto(`http://127.0.0.1:${server.address().port}`);
  await page.getByLabel('Email address').fill('owner@verdant-fixture.test');await page.getByLabel('Password').fill('fixture');
  await page.getByRole('button',{name:'Sign in',exact:true}).click();
  await expect(page.getByRole('heading',{name:'What do you need to do?'})).toBeVisible();
- await expect(page.getByRole('button',{name:'Collect udhaar'})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'Collect udhaar'})).toBeEnabled();
  await expect(page.getByRole('button',{name:'Record a daily expense'})).toBeEnabled();
  await page.getByRole('button',{name:'Sell to a customer'}).click();
  await expect(page.getByText('Fixture Rice')).toBeVisible();
@@ -34,6 +36,10 @@ async function main(){await new Promise((r,j)=>{server.once('error',j);server.li
  await page.getByLabel('Payment method').selectOption('credit');await page.getByRole('button',{name:'Record sale'}).click();await expect(page.getByRole('status')).toHaveText('Enter a customer name for udhaar.');
  await page.getByLabel('Customer name').fill('Fixture Customer');await page.getByRole('button',{name:'Record sale'}).click();await expect(page.getByRole('status')).toHaveText('Sale confirmed.');
  const creditBody=JSON.parse((await page.evaluate(()=>window.__saleBodies)).at(-1));if(creditBody.payment_method!=='credit'||creditBody.customer_name!=='Fixture Customer')throw Error('Credit customer details incorrect');
+ await page.getByRole('button',{name:'Back'}).click();await page.getByRole('button',{name:'Collect udhaar'}).click();
+ await page.locator('.product').filter({hasText:'Fixture Customer'}).getByRole('button',{name:'Collect udhaar'}).click();await page.getByLabel('Amount received').fill('7.01');await page.getByRole('button',{name:'Record payment'}).click();await expect(page.getByRole('status')).toHaveText('Check the amount and balance due.');
+ await page.getByLabel('Amount received').fill('2.50');await page.getByRole('button',{name:'Record payment'}).click();await expect(page.getByRole('button',{name:'Retry the same payment'})).toBeVisible();await page.getByRole('button',{name:'Retry the same payment'}).click();await expect(page.getByRole('status')).toHaveText('Payment confirmed.');
+ const collectionBodies=await page.evaluate(()=>window.__collectionBodies);if(collectionBodies.length!==2||collectionBodies[0]!==collectionBodies[1])throw Error('Collection retry changed request');await expect(page.getByText(/Balance due: Rs 4.50/)).toBeVisible();
  await page.getByRole('button',{name:'Back'}).click();await page.getByRole('button',{name:'Record a daily expense'}).click();
  await page.getByLabel('What was the expense?').fill('Fixture rent');await page.getByLabel('Expense category').fill('Rent');await page.getByLabel('Amount').fill('125.50');
  await page.getByRole('button',{name:'Record expense'}).click();await expect(page.getByRole('status')).toHaveText('Expense confirmed.');

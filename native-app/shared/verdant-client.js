@@ -100,9 +100,19 @@ export function createVerdantClient({ platform, fetcher = fetch, newId, onSessio
     const {response, snapshot} = await request(`/transactions/${requestId}`);
     const result = await readJSON(response); check(snapshot);
     if (result?.status === 'unknown') return {status:'unknown'};
-    if (result?.status !== 'confirmed' || !['post_sale','record_expense'].includes(result.operation) ||
+    if (result?.status !== 'confirmed' || !['post_sale','record_expense','collect_payment'].includes(result.operation) ||
         typeof result.data?.id !== 'string' || !UUID.test(result.data.id))
       throw new VerdantError('INVALID_RESPONSE', 'The transaction status could not be read.');
+    return result;
+  }
+  async function credits(page = 1) {
+    if (!Number.isInteger(page) || page < 1 || page > 1000) throw new VerdantError('INVALID_PAGE', 'Invalid page.');
+    const {response,snapshot}=await request(`/credits?page=${page}`);
+    const result=await readJSON(response);check(snapshot);
+    if (!result || result.page!==page || typeof result.has_more!=='boolean' || !Array.isArray(result.items) ||
+      result.items.some(item=>!UUID.test(item.id||'') || typeof item.reference!=='string' ||
+        typeof item.customer!=='string' || !PRICE.test(String(item.balance)) || !/[1-9]/.test(String(item.balance))))
+      throw new VerdantError('INVALID_RESPONSE','The udhaar list could not be read.');
     return result;
   }
   async function sendPending() {
@@ -165,7 +175,20 @@ export function createVerdantClient({ platform, fetcher = fetch, newId, onSessio
       category: category.trim(), amount: String(amount), method, occurred_on: shopToday }) };
     return sendPending();
   }
-  return Object.freeze({ signIn, catalog, transactionStatus, recordSale, recordSaleItems, recordExpense, retrySale: sendPending, retryAction: sendPending,
+  async function collectPayment(credit, amount, method='cash') {
+    if (!token) throw new VerdantError('SIGNED_OUT','Sign in to continue.');
+    if (pending || sending) throw new VerdantError('SALE_PENDING','Finish the previous transaction before starting another.');
+    const value=String(amount), due=String(credit?.balance ?? '');
+    const cents=v=>{const [whole,fraction='']=v.split('.');return BigInt(whole+fraction.padEnd(2,'0'));};
+    if (!credit || !UUID.test(credit.id||'') || !PRICE.test(due) || !PRICE.test(value) || !/[1-9]/.test(value) ||
+        cents(value)>cents(due) || !['cash','digital'].includes(method))
+      throw new VerdantError('INVALID_COLLECTION','Check the amount and balance due.');
+    const requestId=newId();
+    if(!UUID.test(requestId||''))throw new VerdantError('NO_SALE_ID','Could not safely start the collection.');
+    pending={route:'/credits',body:JSON.stringify({request_id:requestId,sale_id:credit.id,amount:value,method,note:null})};
+    return sendPending();
+  }
+  return Object.freeze({ signIn, catalog, credits, transactionStatus, recordSale, recordSaleItems, recordExpense, collectPayment, retrySale: sendPending, retryAction: sendPending,
     signOut: () => reset(true), hasPendingSale: () => pending !== null, hasPendingAction: () => pending !== null,
-    pendingKind: () => pending ? (pending.route === '/expenses' ? 'expense' : 'sale') : null });
+    pendingKind: () => pending ? (pending.route === '/expenses' ? 'expense' : pending.route === '/credits' ? 'collection' : 'sale') : null });
 }

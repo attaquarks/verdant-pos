@@ -16,6 +16,7 @@ function fake(overrides={}) {
    if(url.endsWith('/catalog')) return overrides.catalog ? overrides.catalog() : ok(state);
    if(url.endsWith('/sales')) return overrides.sale ? overrides.sale(init) : ok({ok:true,data:{id}});
    if(url.endsWith('/expenses')) return overrides.expense ? overrides.expense(init) : ok({ok:true,data:{id}});
+   if(url.includes('/credits')) return overrides.credits ? overrides.credits(url,init) : ok({ok:true,data:{id}});
    if(url.includes('/transactions/')) return overrides.status ? overrides.status() : ok({status:'unknown'});
    throw new Error('unexpected URL'); };
  return {client:createVerdantClient({...options,fetcher}),calls};
@@ -105,6 +106,18 @@ test('validates quantities and prevents accidental local sales without an ID',as
  const {client}=fake();await client.signIn(email,'fixture');
  for(const value of ['0','-1','1e2','1.0001','NaN'])await assert.rejects(client.recordSale(item,value),{code:'INVALID_SALE'});
  assert.equal(client.hasPendingSale(),false);
+});
+test('udhaar collection rejects overpayment and retries the unchanged transaction',async()=>{
+ const credit={id,reference:'S-FIXTURE',customer:'Fixture Customer',balance:'7.00',occurred_at:'2026-12-15T00:00:00Z'};
+ let attempts=0;const bodies=[];const {client}=fake({credits:(url,init)=>{
+  if(init.method!=='POST')return ok({page:1,has_more:false,items:[credit]});
+  bodies.push(init.body);if(!attempts++)throw Error('connection lost');return ok({ok:true,data:{id}});
+ }});
+ await client.signIn(email,'fixture');assert.deepEqual((await client.credits()).items,[credit]);
+ await assert.rejects(client.collectPayment(credit,'7.01'),{code:'INVALID_COLLECTION'});
+ await assert.rejects(client.collectPayment(credit,'2.50','digital'));
+ assert.equal(client.pendingKind(),'collection');await client.retryAction();assert.equal(bodies[0],bodies[1]);
+ assert.equal(JSON.parse(bodies[0]).amount,'2.50');assert.equal(client.hasPendingAction(),false);
 });
 test('checks transaction status without treating an unknown request as failed',async()=>{
  const {client,calls}=fake();await client.signIn(email,'fixture');

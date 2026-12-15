@@ -31,7 +31,7 @@ new file mode 100644
 +      .eq('request_id', id).limit(1);
 +    if (result.error) throw databaseError(result.error);
 +    const row = result.data?.[0];
-+    const validOperation = row?.operation === 'post_sale' || row?.operation === 'record_expense';
++    const validOperation = row?.operation === 'post_sale' || row?.operation === 'record_expense' || row?.operation === 'collect_payment';
 +    const body = validOperation && row?.response && typeof row.response === 'object' && !Array.isArray(row.response)
 +      ? { status: 'confirmed', operation: row.operation, data: row.response }
 +      : { status: 'unknown' };
