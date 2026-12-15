@@ -32,10 +32,11 @@ test('udhaar collection is shop-scoped, bounded and idempotent',async({request})
  const login=await other.auth.signInWithPassword(FIXTURE_CREDENTIALS.other);expect(login.error).toBeNull();
  const auth={Authorization:`Bearer ${login.data.session!.access_token}`};
  const otherCredits=await request.get(`${APP_ORIGIN}/api/native/v1/credits?page=1`,{headers:auth});await expect(otherCredits).toBeOK();
+ expect(otherCredits.headers()['cache-control']).toBe('private, no-store');expect(otherCredits.headers().vary.toLowerCase()).toContain('authorization');
  expect((await otherCredits.json()).items.some((x:{id:string})=>x.id===credit.id)).toBe(false);
  const forbidden=await request.post(`${APP_ORIGIN}/api/native/v1/credits`,{headers:{...auth,'Content-Type':'application/json'},data:{request_id:randomUUID(),sale_id:credit.id,amount:'1.00',method:'cash',note:null}});
  expect(forbidden.status()).toBeGreaterThanOrEqual(400);
  const invalid=await request.get(`${APP_ORIGIN}/api/native/v1/credits?page=0`,{headers:auth});expect(invalid.status()).toBe(400);
- expect((await request.get(`${APP_ORIGIN}/api/native/v1/credits?page=1`)).status()).toBe(401);
+ const anonymous=await request.get(`${APP_ORIGIN}/api/native/v1/credits?page=1`);expect(anonymous.status()).toBe(401);expect(anonymous.headers()['cache-control']).toBe('private, no-store');
  native.signOut();
 });

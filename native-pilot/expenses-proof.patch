@@ -19,7 +19,7 @@ diff --git a/src/app/api/native/v1/expenses/route.ts b/src/app/api/native/v1/exp
 new file mode 100644
 --- /dev/null
 +++ b/src/app/api/native/v1/expenses/route.ts
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,36 @@
 +import { todayIn } from '@/lib/dates';
 +import { AppError, databaseError } from '@/lib/errors';
 +import { errorResponse, json, readLimitedJSON } from '@/lib/http';
@@ -46,8 +46,13 @@ new file mode 100644
 +    if (result.error) throw databaseError(result.error);
 +    if (!result.data || typeof result.data !== 'object')
 +      throw new AppError('The expense could not be confirmed. Retry the unchanged request.', 503);
-+    return json({ ok: true, data: result.data });
++    const response = json({ ok: true, data: result.data });
++    response.headers.set('Vary', 'Authorization');
++    return response;
 +  } catch (error) {
-+    return errorResponse(error);
++    const response = errorResponse(error);
++    response.headers.set('Cache-Control', 'private, no-store');
++    response.headers.set('Vary', 'Authorization');
++    return response;
 +  }
 +}

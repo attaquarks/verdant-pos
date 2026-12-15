@@ -2,7 +2,7 @@ diff --git a/src/app/api/native/v1/credits/route.ts b/src/app/api/native/v1/cred
 new file mode 100644
 --- /dev/null
 +++ b/src/app/api/native/v1/credits/route.ts
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,44 @@
 +import { AppError, databaseError } from '@/lib/errors';
 +import { errorResponse, json, readLimitedJSON } from '@/lib/http';
 +import { nativeFixtureContext } from '@/lib/native-spike-context';
@@ -25,11 +25,12 @@ new file mode 100644
 +      .order('occurred_at',{ascending:false}).order('id').range(start,start+PAGE_SIZE);
 +    if(result.error)throw databaseError(result.error);
 +    const rows=result.data ?? [];
-+    return json({page,has_more:rows.length>PAGE_SIZE,items:rows.slice(0,PAGE_SIZE).map(row=>({
++    const response=json({page,has_more:rows.length>PAGE_SIZE,items:rows.slice(0,PAGE_SIZE).map(row=>({
 +      id:row.id,reference:row.reference,customer:row.customer_name,
 +      balance:new Exact(row.balance_due).toFixed(2),occurred_at:row.occurred_at,
 +    }))});
-+  } catch(error) { return errorResponse(error); }
++    response.headers.set('Vary','Authorization');return response;
++  } catch(error) { const response=errorResponse(error);response.headers.set('Cache-Control','private, no-store');response.headers.set('Vary','Authorization');return response; }
 +}
 +export async function POST(request: Request) {
 +  try {
@@ -43,6 +44,6 @@ new file mode 100644
 +      p_sale_id:data.sale_id,p_amount:data.amount,p_method:data.method,p_note:data.note});
 +    if(result.error)throw databaseError(result.error);
 +    if(!result.data || typeof result.data!=='object')throw new AppError('Payment not confirmed. Retry unchanged.',503);
-+    return json({ok:true,data:result.data});
-+  } catch(error) { return errorResponse(error); }
++    const response=json({ok:true,data:result.data});response.headers.set('Vary','Authorization');return response;
++  } catch(error) { const response=errorResponse(error);response.headers.set('Cache-Control','private, no-store');response.headers.set('Vary','Authorization');return response; }
 +}

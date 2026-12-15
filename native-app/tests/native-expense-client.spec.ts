@@ -31,7 +31,7 @@ test('native expense uses the existing isolated ledger exactly once and stays in
   expect(ownExpense.data?.[0].shop_id).toBe(before.fixture.shopId);expect(Number(ownExpense.data?.[0].amount)).toBe(125.5);
   expect(otherExpense.error).toBeNull();expect(otherExpense.data).toHaveLength(0);
   const anonymous=await request.post(`${APP_ORIGIN}/api/native/v1/expenses`,{data:{},headers:{'Content-Type':'application/json'}});
-  expect(anonymous.status()).toBe(401);
+  expect(anonymous.status()).toBe(401);expect(anonymous.headers()['cache-control']).toBe('private, no-store');
   const authHeaders={'Content-Type':'application/json',Authorization:`Bearer ${o.data.session!.access_token}`};
   const valid={request_id:randomUUID(),description:'Fixture transport',category:'Transport',amount:'20.00',method:'cash',occurred_on:catalog.today};
   const wrongShop=await request.post(`${APP_ORIGIN}/api/native/v1/expenses`,{data:{...valid,shop_id:before.fixture.otherShopId},headers:authHeaders});
