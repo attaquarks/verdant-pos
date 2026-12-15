@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Exercise the Android app against disposable, local-only Verdant fixtures."""
-import json, re, subprocess, sys, time, urllib.request, xml.etree.ElementTree as ET
+import json, os, re, subprocess, sys, time, urllib.request, xml.etree.ElementTree as ET
 from pathlib import Path
 
-APK=Path('native-app/android/android/app/build/outputs/apk/release/app-release.apk')
+APK=Path(os.environ.get('VERDANT_ANDROID_APK','native-app/android/android/app/build/outputs/apk/release/app-release.apk'))
 APP='com.verdantpos.cloudpilot.android'
 HEADERS={'x-verdant-fixture':'local-tests-only'}
 
@@ -61,7 +61,7 @@ def main():
     adb('reverse','tcp:3000','tcp:3000');adb('reverse','tcp:54321','tcp:54321')
     adb('install','-r',str(APK),timeout=120);adb('shell','am','start','-W','-n',APP+'/.MainActivity')
     wait('Email address',90);tap('Email address');adb('shell','input','text','owner@verdant-fixture.test')
-    tap('Password');adb('shell','input','text','Verdant-fixture-owner-2026!')
+    tap('Password');adb('shell','input','text','Verdant-fixture-owner-2026!');adb('shell','input','keyevent','4')
     tap('Sign in');wait('What do you need to do?',90);tap('Sell to a customer')
     tap_rice_sale();tap('Record sale',scroll=True);wait('Sale confirmed',60)
     after=state('state')

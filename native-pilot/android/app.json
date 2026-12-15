@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Verdant POS Cloud Pilot",
+    "name": "Verdant POS Test",
     "slug": "verdant-pos-cloud-pilot",
     "version": "0.1.0",
     "orientation": "portrait",
@@ -19,6 +19,16 @@
         "projectId": "e33bff7d-1438-43f7-ab80-c82dc3ce91d0"
       }
     },
-    "owner": "attabalor"
+    "owner": "attabalor",
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ]
+    ]
   }
 }
