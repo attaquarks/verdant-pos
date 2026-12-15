@@ -1,0 +1,9 @@
+{
+  "name": "verdant-windows-app-test",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "vite build" },
+  "dependencies": { "@tauri-apps/api": "^2.0.0", "react": "19.3.1", "react-dom": "19.3.1" },
+  "devDependencies": { "vite": "8.3.5" }
+}

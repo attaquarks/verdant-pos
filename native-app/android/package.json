@@ -1,0 +1,16 @@
+{
+  "name": "verdant-pos-android-pilot",
+  "version": "0.1.0",
+  "private": true,
+  "main": "index.js",
+  "dependencies": {
+    "expo": "~58.1.3",
+    "expo-build-properties": "~58.0.12",
+    "expo-crypto": "~58.0.9",
+    "react": "19.3.0",
+    "react-native": "0.88.2"
+  },
+  "scripts": {
+    "sync:shared": "node ../scripts/sync-shared.cjs"
+  }
+}

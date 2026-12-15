@@ -1,0 +1,24 @@
+# Verdant native apps — development only
+
+This directory contains the first app screens and a shared client for Windows (Tauri/React) and Android (Expo/React Native). It is **not a release**, and it must not be used for real shops. It cannot connect to the hosted production backend: its shared client accepts only synthetic test account addresses and fixed loopback fixture endpoints. The native API routes are still a fixture-only patch, not a deployed API.
+
+## Working scope
+
+- Both apps use the shared fixture client: synthetic sign-in, server-derived shop, product catalog, cash or digital sale request, one unchanged in-memory retry after an unknown response, sign-out and access-denial clearing.
+- Both show the existing four dashboard task labels. Sell and stock have initial screens; udhaar collection and expenses are explicitly disabled, not implemented.
+- Initial Urdu/right-to-left layout and night-mode controls are present. They still require device and accessibility review.
+- The Android test build deliberately permits cleartext HTTP **only for disposable loopback fixture testing**. This must not be carried into any real-shop build. Android emulator tests use `adb reverse` to keep the test servers bound to loopback.
+- Windows uses bundled UI and a small native bridge whose endpoint, method and body sizes are restricted to the local fixture. It cannot make arbitrary HTTP requests or reach production.
+
+## Critical remaining work
+
+Do not promote these apps for business use. Real authentication, safe session persistence, reviewed HTTPS API routes, all POS functions, photo upload and display, full translations/accessibility, physical device testing, secure signing and actual release are not complete. Pending sale retries are in memory only; an app crash, sign-out, revoked session or device restart can lose an uncertain request. A durable, reviewed attempt/status design is mandatory before real sales. Native tests do not prove hardware, production backend or financial launch readiness.
+
+## Reproducible development checks
+
+- `node --test native-app/shared/verdant-client.test.js`
+- `cd native-app/windows && npm ci && npm run build && node verify-ui.cjs` (root Playwright dependencies required)
+- `cd native-app/android && npm ci && npm run sync:shared && npx expo export --platform android` (the sync copies the reviewed shared module into the archive)
+- `native-app/tests/native-app-client.spec.ts` runs only in a disposable checkout after applying `native-pilot/ledger-proof.patch` and copying that test into `tests/e2e`; the existing fixture harness builds Next.js and starts local synthetic Auth, database and photo services. It proves both platform clients share one fixture ledger, including a deliberately lost response followed by a same-request retry. It is not a physical device or production test.
+
+No paid plan, store submission, production migration, production deployment or real data is authorized by this directory.

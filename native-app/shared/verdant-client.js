@@ -1,0 +1,102 @@
+// Native app foundation: fixture endpoints ONLY. Never point this code at a real shop.
+// The two platforms use the same API and sale-retry rules. No credentials or
+// shop data are stored on disk; future hosted access needs a separate security review.
+const FIXTURE_KEY = 'sb_publishable_verdant_e2e_local_only';
+const UUID = /^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
+const QUANTITY = /^(?:0|[1-9]\d{0,7})(?:\.\d{1,3})?$/;
+const PRICE = /^(?:0|[1-9]\d{0,9})(?:\.\d{1,2})?$/;
+
+export class VerdantError extends Error {
+  constructor(code, message) { super(message); this.name = 'VerdantError'; this.code = code; }
+}
+
+export function createVerdantClient({ platform, fetcher = fetch, newId, onSessionEnd = () => {} }) {
+  // Android tests use adb reverse so loopback reaches the isolated test host.
+  // No domain names, live URLs or caller-selected URLs can enter this test-only version.
+  const host = ['android-emulator', 'desktop-fixture'].includes(platform) ? '127.0.0.1' : null;
+  if (!host || typeof fetcher !== 'function' || typeof newId !== 'function') throw new Error('Fixture configuration required.');
+  const api = `http://${host}:3000/api/native/v1`;
+  const auth = `http://${host}:54321/auth/v1/token?grant_type=password`;
+  let token = null, generation = 0, controller = new AbortController(), pending = null, sending = false;
+  function reset(notify = false) {
+    controller.abort(); controller = new AbortController(); generation++; token = null; pending = null; sending = false;
+    if (notify) onSessionEnd();
+  }
+  function check(snapshot) {
+    if (snapshot !== generation) throw new VerdantError('SESSION_CHANGED', 'The session changed.');
+  }
+  async function readJSON(response) {
+    try { return await response.json(); } catch { throw new VerdantError('INVALID_RESPONSE', 'The server response could not be read.'); }
+  }
+  async function signIn(email, password) {
+    reset();
+    const snapshot = generation;
+    if (typeof email !== 'string' || typeof password !== 'string' || !email || !password)
+      throw new VerdantError('LOGIN_REQUIRED', 'Enter the test email and password.');
+    // Auth test accepts only the explicitly synthetic fixture domain.
+    if (!email.toLowerCase().endsWith('@verdant-fixture.test'))
+      throw new VerdantError('FIXTURE_ONLY', 'Only synthetic test accounts can sign in here.');
+    const response = await fetcher(auth, { method: 'POST', headers: { apikey: FIXTURE_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }), signal: controller.signal, credentials: 'omit', cache: 'no-store', redirect: 'error' });
+    check(snapshot);
+    if (!response.ok) throw new VerdantError('LOGIN_FAILED', 'Could not sign in to the test shop.');
+    const body = await readJSON(response);
+    check(snapshot);
+    if (typeof body.access_token !== 'string' || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(body.access_token) || body.access_token.length > 8192)
+      throw new VerdantError('INVALID_RESPONSE', 'The sign-in response was invalid.');
+    token = body.access_token;
+    try { return await catalog(); } catch (error) { if (snapshot === generation) reset(true); throw error; }
+  }
+  async function request(path, init = {}) {
+    const snapshot = generation;
+    if (!token) throw new VerdantError('SIGNED_OUT', 'Sign in to continue.');
+    const headers = { ...(init.headers || {}), Authorization: `Bearer ${token}` };
+    const response = await fetcher(api + path, { ...init, headers, signal: controller.signal,
+      credentials: 'omit', cache: 'no-store', redirect: 'error' });
+    check(snapshot);
+    if (response.status === 401 || response.status === 403) {
+      reset(true);
+      throw new VerdantError('ACCESS_ENDED', 'Shop access ended. Sign in again.');
+    }
+    if (!response.ok) throw new VerdantError('REQUEST_FAILED', `Request could not be confirmed (${response.status}).`);
+    return { response, snapshot };
+  }
+  async function catalog() {
+    const { response, snapshot } = await request('/catalog');
+    const result = await readJSON(response); check(snapshot);
+    if (!result || typeof result.user !== 'string' || typeof result.shop !== 'string' || !Array.isArray(result.items) ||
+        result.items.some(item => !UUID.test(item.id || '') || typeof item.name !== 'string' ||
+          !QUANTITY.test(String(item.stock)) || !PRICE.test(String(item.price))))
+      throw new VerdantError('INVALID_RESPONSE', 'The stock response was invalid.');
+    return result;
+  }
+  async function sendPending() {
+    if (!pending) throw new VerdantError('NO_PENDING_SALE', 'There is no sale to retry.');
+    if (sending) throw new VerdantError('SALE_IN_PROGRESS', 'Please wait for the sale to finish.');
+    const body = pending, snapshot = generation; sending = true;
+    try {
+      const { response } = await request('/sales', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+      const result = await readJSON(response); check(snapshot);
+      if (result?.ok !== true || typeof result.data?.id !== 'string')
+        throw new VerdantError('SALE_UNCONFIRMED', 'The sale could not be confirmed. Retry the same sale.');
+      pending = null; return result;
+    } finally { if (snapshot === generation) sending = false; }
+  }
+  async function recordSale(item, quantity, payment = 'cash') {
+    if (!token) throw new VerdantError('SIGNED_OUT', 'Sign in to continue.');
+    if (pending) throw new VerdantError('SALE_PENDING', 'Retry the previous sale before starting another.');
+    if (!item || !UUID.test(item.id || '') || !PRICE.test(String(item.price)) || !QUANTITY.test(String(quantity)) ||
+        Number(quantity) <= 0 || !['cash', 'digital'].includes(payment))
+      throw new VerdantError('INVALID_SALE', 'Check the product and quantity.');
+    const requestId = newId();
+    if (!UUID.test(requestId || '')) throw new VerdantError('NO_SALE_ID', 'Could not safely start the sale.');
+    // Preserve this exact request in memory until the server confirms it. Never
+    // create a new request ID for an ambiguous retry. No offline sales queue.
+    pending = JSON.stringify({ request_id: requestId, items: [{ product_id: item.id, quantity: String(quantity),
+      unit_price: String(item.price), discount: '0' }], payment_method: payment,
+      customer_name: null, customer_contact: null, note: null });
+    return sendPending();
+  }
+  return Object.freeze({ signIn, catalog, recordSale, retrySale: sendPending,
+    signOut: () => reset(true), hasPendingSale: () => pending !== null });
+}

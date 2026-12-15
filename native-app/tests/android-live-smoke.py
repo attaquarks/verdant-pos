@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Exercise the Android app against disposable, local-only Verdant fixtures."""
+import json, re, subprocess, sys, time, urllib.request, xml.etree.ElementTree as ET
+from pathlib import Path
+
+APK=Path('native-app/android/android/app/build/outputs/apk/release/app-release.apk')
+APP='com.verdantpos.cloudpilot.android'
+HEADERS={'x-verdant-fixture':'local-tests-only'}
+
+def adb(*args, timeout=45):
+    return subprocess.run(['adb',*args],check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=timeout).stdout
+
+def state(path, method='GET'):
+    req=urllib.request.Request('http://127.0.0.1:54321/__fixture/'+path,headers=HEADERS,method=method)
+    with urllib.request.urlopen(req,timeout=20) as r:return json.load(r)
+
+def snapshot():
+    adb('shell','uiautomator','dump','/sdcard/verdant-native.xml')
+    return ET.fromstring(adb('exec-out','cat','/sdcard/verdant-native.xml'))
+
+def txt(node):return (node.get('text','')+' '+node.get('content-desc','')).casefold()
+def find(root,label):
+    nodes=[x for x in root.iter('node') if label.casefold() in txt(x)]
+    return next((n for n in nodes if n.get('clickable')=='true'),nodes[0] if nodes else None)
+def wait(label,timeout=45,scroll=False):
+    end=time.monotonic()+timeout;attempt=0
+    while time.monotonic()<end:
+        try:
+            root=snapshot();n=find(root,label)
+            if n is not None:return root,n
+        except (subprocess.SubprocessError,ET.ParseError):pass
+        attempt+=1
+        if scroll and attempt%3==0:adb('shell','input','swipe','500','1500','500','550','300')
+        time.sleep(1)
+    raise AssertionError('Missing: '+label)
+
+def tap_node(n):
+    m=re.fullmatch(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]',n.get('bounds',''))
+    if not m:raise AssertionError('Element has no bounds')
+    a,b,c,d=map(int,m.groups());adb('shell','input','tap',str((a+c)//2),str((b+d)//2))
+def tap(label,scroll=False):
+    _,n=wait(label,scroll=scroll);tap_node(n);print('Tapped:',label,flush=True)
+def tap_rice_sale():
+    end=time.monotonic()+45
+    while time.monotonic()<end:
+        root=snapshot()
+        # Choose the smallest product container containing both the rice label and its own sale button.
+        matches=[]
+        for node in root.iter('node'):
+            children=list(node.iter('node'))
+            if any('fixture rice' in txt(x) for x in children):
+                buttons=[x for x in children if 'sell to a customer' in txt(x) and x.get('clickable')=='true']
+                if buttons:matches.append((len(children),buttons[0]))
+        if matches:tap_node(min(matches,key=lambda x:x[0])[1]);return
+        adb('shell','input','swipe','500','1500','500','550','300');time.sleep(1)
+    raise AssertionError('Rice sale button missing')
+
+def main():
+    before=state('reset','POST')
+    if not APK.is_file():raise AssertionError('Test APK was not built')
+    adb('reverse','tcp:3000','tcp:3000');adb('reverse','tcp:54321','tcp:54321')
+    adb('install','-r',str(APK),timeout=120);adb('shell','am','start','-W','-n',APP+'/.MainActivity')
+    wait('Email address',90);tap('Email address');adb('shell','input','text','owner@verdant-fixture.test')
+    tap('Password');adb('shell','input','text','Verdant-fixture-owner-2026!')
+    tap('Sign in');wait('What do you need to do?',90);tap('Sell to a customer')
+    tap_rice_sale();tap('Record sale',scroll=True);wait('Sale confirmed',60)
+    after=state('state')
+    for key in ['sales','payments','movements','cashbook']:
+        if after['counts'][key]!=before['counts'][key]+1:raise AssertionError('Wrong fixture ledger count: '+key)
+    rice=next(p for p in after['products'] if p['id']==before['fixture']['products']['rice'])
+    if str(rice['current_stock']) not in ['9','9.000']:raise AssertionError('Unexpected fixture stock')
+    tap('Sign out');wait('Email address');print('PASS: Android fixture sign-in, catalog, sale, shared ledger, and sign-out')
+
+try:main()
+except Exception as exc:print('FAIL:',str(exc),file=sys.stderr);raise SystemExit(1)

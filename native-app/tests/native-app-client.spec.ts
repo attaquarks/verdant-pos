@@ -1,0 +1,42 @@
+import { expect, test } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { createVerdantClient } from '../../native-app/shared/verdant-client.js';
+import { FIXTURE_CONTROL_HEADER, FIXTURE_CONTROL_VALUE, FIXTURE_ORIGIN, FIXTURE_CREDENTIALS } from './fixture-config';
+
+test('Windows and Android shared client use one isolated stock and sales ledger', async ({ request }) => {
+  const headers = { [FIXTURE_CONTROL_HEADER]: FIXTURE_CONTROL_VALUE };
+  const reset = await request.post(`${FIXTURE_ORIGIN}/__fixture/reset`, { headers });
+  await expect(reset).toBeOK();
+  const before = await reset.json();
+  let dropped = false; const saleBodies: string[] = [];
+  const interruptedFetch: typeof fetch = async (url, init) => {
+    if (String(url).endsWith('/sales')) {
+      saleBodies.push(String(init?.body));
+      const response = await fetch(url, init);
+      if (!dropped) { dropped = true; throw new Error('synthetic lost response after commit'); }
+      return response;
+    }
+    return fetch(url, init);
+  };
+  const windows = createVerdantClient({ platform:'desktop-fixture', fetcher:interruptedFetch, newId:randomUUID });
+  // In this host-level contract test both clients use loopback; this is not an emulator test.
+  const mobile = createVerdantClient({ platform:'desktop-fixture', newId:randomUUID });
+  const desktopCatalog = await windows.signIn(FIXTURE_CREDENTIALS.owner.email, FIXTURE_CREDENTIALS.owner.password);
+  await mobile.signIn(FIXTURE_CREDENTIALS.staff.email, FIXTURE_CREDENTIALS.staff.password);
+  const rice = desktopCatalog.items.find((p: {id:string}) => p.id === before.fixture.products.rice);
+  if (!rice) throw new Error('Fixture rice was not found');
+  expect(rice.stock).toBe('10.000');
+  await expect(windows.recordSale(rice,'2')).rejects.toThrow('synthetic lost response');
+  expect(windows.hasPendingSale()).toBe(true);
+  const receipt = await windows.retrySale();
+  expect(receipt.ok).toBe(true);
+  expect(saleBodies[0]).toBe(saleBodies[1]);
+  const mobileRice = (await mobile.catalog()).items.find((p: {id:string}) => p.id === rice.id);
+  if (!mobileRice) throw new Error('Fixture rice is missing from the second client');
+  expect(mobileRice.stock).toBe('8.000');
+  const afterResponse = await request.get(`${FIXTURE_ORIGIN}/__fixture/state`, { headers });
+  const after = await afterResponse.json();
+  for (const key of ['sales','payments','movements','cashbook']) expect(after.counts[key]).toBe(before.counts[key] + 1);
+  windows.signOut(); mobile.signOut();
+  await expect(windows.catalog()).rejects.toMatchObject({code:'SIGNED_OUT'});
+});
