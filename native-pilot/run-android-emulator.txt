@@ -1,2 +1,3 @@
 Run the branch-only Android app test against disposable Verdant fixture services.
+Recheck after correcting the isolated test import.
 No production data, paid services, or Expo workflow jobs.
