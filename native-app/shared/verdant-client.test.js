@@ -40,6 +40,17 @@ test('an ambiguous sale retries precisely the same request and blocks a new one'
  assert.equal((await client.retrySale()).data.id,id);assert.deepEqual(bodies,[bodies[0],bodies[0]]);
  assert.equal(JSON.parse(bodies[0]).request_id,id);assert.equal(client.hasPendingSale(),false);
 });
+test('simultaneous new transactions cannot race past a sale awaiting stock recheck',async()=>{
+ let release;let count=0;const gate=new Promise(r=>{release=r});
+ const {client,calls}=fake({catalog:async()=>{if(count++===0)return ok(state);await gate;return ok(state)}});
+ await client.signIn(email,'fixture');
+ const first=client.recordSale(item,'1');
+ await assert.rejects(client.recordSale(item,'1'),{code:'SALE_PENDING'});
+ await assert.rejects(client.recordExpense('Fixture rent','Rent','2.00'),{code:'SALE_PENDING'});
+ release();await first;
+ assert.equal(calls.filter(x=>x.url.endsWith('/sales')).length,1);
+ assert.equal(calls.filter(x=>x.url.endsWith('/expenses')).length,0);
+});
 test('concurrent retries cannot send the same pending sale twice',async()=>{
  let resolve;let count=0;const {client}=fake({sale:()=>{count++;return new Promise(r=>{resolve=r})}});
  await client.signIn(email,'fixture');const first=client.recordSale(item,'1');
