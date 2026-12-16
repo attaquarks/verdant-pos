@@ -1,2 +1,2 @@
-Test named fixture product selection and verify Android sale, expense and collection.
-Synthetic shop only; no production services.
+Retry synthetic Android app package, then exercise the selected product, expense and collection.
+Test-only, no real shop data.
