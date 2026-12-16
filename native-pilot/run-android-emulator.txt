@@ -1,2 +1,2 @@
-Run latest Android app test and verify sale basket before checkout.
-Fixture-only; no production or paid services.
+Exercise Android fixture checkout with screen-edge-safe controls and visible validation errors.
+Test-only; no production backend or real shop data.

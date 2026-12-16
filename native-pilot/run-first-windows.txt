@@ -1,2 +1,2 @@
-Run branch-only Windows app build for sales, expense and udhaar collection screens.
-Test data only; not a release.
+Build and test the latest Windows fixture app, including Urdu accessibility fixes.
+Test-only; unsigned and not for release.

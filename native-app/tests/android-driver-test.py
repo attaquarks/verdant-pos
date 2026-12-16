@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Fast, synthetic checks for the emulator test driver's screen-edge handling."""
+import importlib.util
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+from xml.etree.ElementTree import Element
+
+spec = importlib.util.spec_from_file_location('verdant_android_smoke', Path(__file__).with_name('android-live-smoke.py'))
+driver = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(driver)
+
+def node(bounds, enabled='true'):
+    return Element('node', {'bounds': bounds, 'enabled': enabled})
+
+class DriverChecks(unittest.TestCase):
+    def test_repositions_clipped_button_before_tap(self):
+        with patch.object(driver, 'screen_size', return_value=(1080, 1920)), \
+             patch.object(driver, 'wait', side_effect=[(None,node('[10,1800][900,1910]')), (None,node('[10,900][900,1000]'))]), \
+             patch.object(driver, 'swipe') as swipe, patch.object(driver, 'tap_node') as tap:
+            driver.tap('Add to sale', scroll=True)
+            swipe.assert_called_once_with(down=False)
+            self.assertEqual(tap.call_count, 1)
+            self.assertEqual(tap.call_args.args[0].get('bounds'), '[10,900][900,1000]')
+
+    def test_refuses_disabled_button(self):
+        with patch.object(driver, 'wait', return_value=(None,node('[10,900][900,1000]','false'))), \
+             patch.object(driver, 'tap_node') as tap:
+            with self.assertRaisesRegex(AssertionError, 'Disabled control'):
+                driver.tap('Record sale', scroll=True)
+            tap.assert_not_called()
+
+    def test_does_not_tap_offscreen_without_scroll_permission(self):
+        with patch.object(driver, 'screen_size', return_value=(1080, 1920)), \
+             patch.object(driver, 'wait', return_value=(None,node('[10,1800][900,1910]'))), \
+             patch.object(driver, 'tap_node') as tap:
+            with self.assertRaisesRegex(AssertionError, 'outside usable screen'):
+                driver.tap('Sign in')
+            tap.assert_not_called()
+
+if __name__ == '__main__':
+    unittest.main()

@@ -25,11 +25,14 @@ def bounds(node):
     a,b,c,d=map(int,m.groups())
     return (a,b,c,d) if c>a and d>b else None
 
-def swipe(down=False):
+def screen_size():
     dimensions=adb('shell','wm','size')
     matches=re.findall(r'(?:Physical|Override) size:\s*(\d+)x(\d+)',dimensions)
     if not matches:raise AssertionError('Could not determine emulator screen size')
-    width,height=map(int,matches[-1]);x=width//2
+    return tuple(map(int,matches[-1]))
+
+def swipe(down=False):
+    width,height=screen_size();x=width//2
     upper,lower=height//4,height*3//4
     adb('shell','input','swipe',str(x),str(upper if down else lower),str(x),str(lower if down else upper),'350')
 
@@ -56,9 +59,18 @@ def tap_node(n):
     if not box:raise AssertionError('Element has no visible bounds')
     a,b,c,d=box;adb('shell','input','tap',str((a+c)//2),str((b+d)//2))
 def tap(label,scroll=False):
-    _,n=wait(label,scroll=scroll)
-    if n.get('enabled')=='false':raise AssertionError('Disabled control: '+label)
-    tap_node(n);print('Tapped:',label,flush=True)
+    # A node can be reported as visible even when clipped by the screen edge.
+    # Bring it into the usable area before tapping so we do not hit system bars.
+    for _ in range(6):
+        _,n=wait(label,scroll=scroll)
+        if n.get('enabled')=='false':raise AssertionError('Disabled control: '+label)
+        a,b,c,d=bounds(n);_,height=screen_size();mid=(b+d)//2
+        if height//12 <= mid <= height*11//12:
+            if label=='Add to sale':mark('Add-to-sale control bounds: '+str((a,b,c,d))+'; screen height: '+str(height))
+            tap_node(n);print('Tapped:',label,flush=True);return
+        if not scroll:raise AssertionError('Control outside usable screen: '+label)
+        swipe(down=mid<height//12)
+    raise AssertionError('Could not position control: '+label)
 def tap_row_button(row_label,button_label):
     end=time.monotonic()+45
     while time.monotonic()<end:
@@ -145,6 +157,14 @@ if __name__=='__main__':
                     'Could not confirm this sale.','Please wait','Sale amount is too large.']
             visible=[label for label in labels if find(root,label) is not None]
             mark('Visible test labels: '+(', '.join(visible) if visible else 'none'))
+            # Only print fixed, known status fragments, never arbitrary text or field values.
+            known=['Check the products and quantities.','The quantity is greater than the available stock.',
+                   'Sale amount is too large.','BigInt','not implemented','not supported',
+                   'Add at least one product.','A product or price changed. Refresh and review the sale.']
+            for _ in range(4):
+                messages=[label for label in known if find(root,label) is not None]
+                if messages:mark('Known test status: '+', '.join(messages));break
+                swipe(down=True);root=snapshot()
         except Exception:pass
         detail=str(exc) if isinstance(exc,AssertionError) else type(exc).__name__
         detail=detail.replace('%','%25').replace('\r','%0D').replace('\n','%0A')[:180]
