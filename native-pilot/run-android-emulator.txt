@@ -1,2 +1,2 @@
-Exercise Android fixture checkout with screen-edge-safe controls and visible validation errors.
-Test-only; no production backend or real shop data.
+Test named fixture product selection and verify Android sale, expense and collection.
+Synthetic shop only; no production services.

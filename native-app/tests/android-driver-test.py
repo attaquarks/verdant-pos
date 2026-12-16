@@ -14,6 +14,14 @@ def node(bounds, enabled='true'):
     return Element('node', {'bounds': bounds, 'enabled': enabled})
 
 class DriverChecks(unittest.TestCase):
+    def test_selects_the_requested_product_in_a_flattened_accessibility_tree(self):
+        root=Element('node')
+        empty=Element('node',{'text':'SELL TO A CUSTOMER','content-desc':'Sell to a customer — Fixture Empty Jar','clickable':'true','bounds':'[10,100][500,160]'})
+        rice=Element('node',{'text':'SELL TO A CUSTOMER','content-desc':'Sell to a customer — Fixture Rice','clickable':'true','bounds':'[10,200][500,260]'})
+        root.extend([empty,Element('node',{'text':'Fixture Rice','bounds':'[10,170][500,190]'}),rice])
+        self.assertIs(driver.find(root,'Sell to a customer — Fixture Rice'),rice)
+        self.assertIsNone(driver.find(root,'Sell to a customer — Unknown Product'))
+
     def test_repositions_clipped_button_before_tap(self):
         with patch.object(driver, 'screen_size', return_value=(1080, 1920)), \
              patch.object(driver, 'wait', side_effect=[(None,node('[10,1800][900,1910]')), (None,node('[10,900][900,1000]'))]), \

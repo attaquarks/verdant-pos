@@ -71,21 +71,6 @@ def tap(label,scroll=False):
         if not scroll:raise AssertionError('Control outside usable screen: '+label)
         swipe(down=mid<height//12)
     raise AssertionError('Could not position control: '+label)
-def tap_row_button(row_label,button_label):
-    end=time.monotonic()+45
-    while time.monotonic()<end:
-        root=snapshot()
-        # Choose the smallest row containing both the label and its own button.
-        matches=[]
-        for node in root.iter('node'):
-            children=list(node.iter('node'))
-            if any(row_label.casefold() in txt(x) for x in children):
-                buttons=[x for x in children if button_label.casefold() in txt(x) and x.get('clickable')=='true' and bounds(x)]
-                if buttons:matches.append((len(children),buttons[0]))
-        if matches:tap_node(min(matches,key=lambda x:x[0])[1]);return
-        swipe();time.sleep(1)
-    raise AssertionError('Button missing for '+row_label)
-
 def mark(message):print('::notice title=Verdant Android test::'+message,flush=True)
 
 def diagnose_signin():
@@ -122,7 +107,13 @@ def main():
         diagnose_signin()
         raise
     mark('Synthetic shop sign-in passed');tap('Sell to a customer')
-    tap_row_button('Fixture Rice','Sell to a customer');tap('Add to sale',scroll=True)
+    tap('Sell to a customer — Fixture Rice',scroll=True)
+    _,quantity_field=wait('Quantity: Fixture Rice',30,scroll=True)
+    if quantity_field.get('text')!='1':raise AssertionError('Synthetic sale quantity was not one')
+    mark('Selected the intended synthetic product with quantity one')
+    fixture_rice=next(p for p in before['products'] if p['id']==before['fixture']['products']['rice'])
+    if str(fixture_rice['current_stock']) not in ['10','10.000']:raise AssertionError('Unexpected starting fixture stock')
+    tap('Add to sale',scroll=True)
     wait('Total:',30,scroll=True);mark('Android sale basket prepared')
     tap('Digital',scroll=True);tap('Record sale',scroll=True);wait('Sale confirmed',60);mark('Android digital sale confirmed')
     scroll_to_top();tap('Back');tap('Record a daily expense',scroll=True)
@@ -131,7 +122,7 @@ def main():
     tap('Amount',scroll=True);adb('shell','input','text','125.50');adb('shell','input','keyevent','4')
     tap('Record expense',scroll=True);wait('Expense confirmed',60);mark('Android expense confirmed')
     scroll_to_top();tap('Back');tap('Collect udhaar',scroll=True)
-    tap_row_button('Fixture Credit Customer','Collect udhaar');tap('Amount received',scroll=True);adb('shell','input','text','2.50');adb('shell','input','keyevent','4')
+    tap('Collect udhaar — Fixture Credit Customer',scroll=True);tap('Amount received',scroll=True);adb('shell','input','text','2.50');adb('shell','input','keyevent','4')
     tap('Record payment',scroll=True);wait('Payment confirmed',60);mark('Android udhaar collection confirmed')
     after=state('state')
     for key in ['sales','movements']:
@@ -142,6 +133,9 @@ def main():
     if str(credit['balance_due']) not in ['4.5','4.50']:raise AssertionError('Wrong credit balance')
     rice=next(p for p in after['products'] if p['id']==before['fixture']['products']['rice'])
     if str(rice['current_stock']) not in ['9','9.000']:raise AssertionError('Unexpected fixture stock')
+    new_sales=[sale for sale in after['sales'] if sale['id'] not in {old['id'] for old in before['sales']}]
+    if len(new_sales)!=1 or new_sales[0]['payment_method']!='digital' or str(new_sales[0]['total']) not in ['5','5.0','5.00']:
+        raise AssertionError('Unexpected fixture sale or payment method')
     scroll_to_top();tap('Sign out');wait('Email address');print('PASS: Android fixture sign-in, catalog, sale, expense, collection, shared ledger, and sign-out')
 
 if __name__=='__main__':
