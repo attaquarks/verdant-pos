@@ -22,6 +22,23 @@ class DriverChecks(unittest.TestCase):
         self.assertIs(driver.find(root,'Sell to a customer — Fixture Rice'),rice)
         self.assertIsNone(driver.find(root,'Sell to a customer — Unknown Product'))
 
+    def test_matches_an_exact_action_and_only_an_editable_input(self):
+        root=Element('node')
+        longer=Element('node',{'text':'DIGITAL ONLY','clickable':'true','bounds':'[0,0][10,10]'})
+        digital=Element('node',{'text':'DIGITAL','clickable':'true','bounds':'[0,10][10,20]'})
+        caption=Element('node',{'text':'Amount','bounds':'[0,20][10,30]'})
+        amount=Element('node',{'class':'android.widget.EditText','content-desc':'Amount','bounds':'[0,30][10,40]'})
+        root.extend([longer,digital,caption,amount])
+        self.assertIs(driver.find(root,'Digital',exact=True),digital)
+        self.assertIs(driver.find(root,'Amount',field=True),amount)
+
+    def test_receipt_search_starts_at_the_top_without_resubmitting(self):
+        with patch.object(driver,'scroll_to_top') as top, patch.object(driver,'wait') as wait, patch.object(driver,'tap') as tap:
+            driver.confirm('Sale confirmed.')
+            top.assert_called_once_with()
+            wait.assert_called_once_with('Sale confirmed.',35,scroll=True,up=True,exact=True)
+            tap.assert_not_called()
+
     def test_repositions_clipped_button_before_tap(self):
         with patch.object(driver, 'screen_size', return_value=(1080, 1920)), \
              patch.object(driver, 'wait', side_effect=[(None,node('[10,1800][900,1910]')), (None,node('[10,900][900,1000]'))]), \

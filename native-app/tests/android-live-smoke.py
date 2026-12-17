@@ -39,18 +39,25 @@ def swipe(down=False):
 def scroll_to_top():
     for _ in range(3):swipe(down=True)
 
-def find(root,label):
-    nodes=[x for x in root.iter('node') if label.casefold() in txt(x) and bounds(x)]
+def find(root,label,exact=False,field=False):
+    target=label.casefold()
+    def matches(node):
+        if field:
+            return node.get('class')=='android.widget.EditText' and node.get('content-desc','').casefold()==target
+        if exact:
+            return any(node.get(key,'').strip().casefold()==target for key in ('text','content-desc'))
+        return target in txt(node)
+    nodes=[x for x in root.iter('node') if matches(x) and bounds(x)]
     return next((n for n in nodes if n.get('clickable')=='true'),nodes[0] if nodes else None)
-def wait(label,timeout=45,scroll=False):
+def wait(label,timeout=45,scroll=False,up=False,exact=False,field=False):
     end=time.monotonic()+timeout;attempt=0
     while time.monotonic()<end:
         try:
-            root=snapshot();n=find(root,label)
+            root=snapshot();n=find(root,label,exact=exact,field=field)
             if n is not None:return root,n
         except (subprocess.SubprocessError,ET.ParseError):pass
         attempt+=1
-        if scroll and attempt%3==0:swipe()
+        if scroll and attempt%2==0:swipe(down=up)
         time.sleep(1)
     raise AssertionError('Missing: '+label)
 
@@ -58,11 +65,11 @@ def tap_node(n):
     box=bounds(n)
     if not box:raise AssertionError('Element has no visible bounds')
     a,b,c,d=box;adb('shell','input','tap',str((a+c)//2),str((b+d)//2))
-def tap(label,scroll=False):
+def tap(label,scroll=False,field=False):
     # A node can be reported as visible even when clipped by the screen edge.
     # Bring it into the usable area before tapping so we do not hit system bars.
     for _ in range(6):
-        _,n=wait(label,scroll=scroll)
+        _,n=wait(label,scroll=scroll,exact=True,field=field)
         if n.get('enabled')=='false':raise AssertionError('Disabled control: '+label)
         a,b,c,d=bounds(n);_,height=screen_size();mid=(b+d)//2
         if height//12 <= mid <= height*11//12:
@@ -90,13 +97,33 @@ def diagnose_signin():
         mark('Fixture request counts: '+', '.join(k+'='+str(calls.get(k,0)) for k in ['signIn','getUser','reads','rejected']))
     except Exception:mark('Fixture request counts unavailable')
 
+def enter(label,value,scroll=False):
+    tap(label,scroll=scroll,field=True)
+    adb('shell','input','text',value)
+    adb('shell','input','keyevent','4')
+
+def confirm(label):
+    # The status banner sits above the form, outside a short viewport after submitting.
+    # Move back to the banner without ever pressing the submit button a second time.
+    scroll_to_top()
+    wait(label,35,scroll=True,up=True,exact=True)
+
+def report_deltas(before):
+    try:
+        counts=state('state')['counts']
+        keys=('sales','payments','movements','cashbook','requests')
+        mark('Synthetic ledger changes: '+', '.join(f'{key}={counts[key]-before[key]}' for key in keys))
+    except (KeyError, OSError, ValueError):
+        mark('Synthetic ledger changes unavailable')
+
 def main():
     before=state('reset','POST');mark('Reset synthetic shop')
+    baseline.update(before['counts'])
     if not APK.is_file():raise AssertionError('Test APK was not built')
     adb('reverse','tcp:3000','tcp:3000');adb('reverse','tcp:54321','tcp:54321')
     adb('install','-r',str(APK),timeout=120);adb('shell','am','start','-W','-n',APP+'/.MainActivity');mark('Installed and opened Android app')
-    wait('Email address',90);tap('Email address');adb('shell','input','text','owner@verdant-fixture.test')
-    tap('Password');adb('shell','input','text','Verdant-fixture-owner-2026!');adb('shell','input','keyevent','4')
+    wait('Email address',90,field=True);enter('Email address','owner@verdant-fixture.test')
+    enter('Password','Verdant-fixture-owner-2026!')
     try:
         root=snapshot();fields=[n for n in root.iter('node') if n.get('content-desc','').casefold()=='email address']
         mark('Synthetic email field matches: '+str(any(n.get('text','').lower()=='owner@verdant-fixture.test' for n in fields)))
@@ -106,24 +133,27 @@ def main():
     except AssertionError:
         diagnose_signin()
         raise
-    mark('Synthetic shop sign-in passed');tap('Sell to a customer')
+    mark('Synthetic shop sign-in passed')
+    tap('Check stock / maal',scroll=True);wait('Fixture Rice',30,scroll=True);mark('Android stock view opened')
+    scroll_to_top();tap('Back');tap('Sell to a customer',scroll=True)
     tap('Sell to a customer — Fixture Rice',scroll=True)
-    _,quantity_field=wait('Quantity: Fixture Rice',30,scroll=True)
+    _,quantity_field=wait('Quantity: Fixture Rice',30,scroll=True,field=True)
     if quantity_field.get('text')!='1':raise AssertionError('Synthetic sale quantity was not one')
     mark('Selected the intended synthetic product with quantity one')
     fixture_rice=next(p for p in before['products'] if p['id']==before['fixture']['products']['rice'])
     if str(fixture_rice['current_stock']) not in ['10','10.000']:raise AssertionError('Unexpected starting fixture stock')
     tap('Add to sale',scroll=True)
     wait('Total:',30,scroll=True);mark('Android sale basket prepared')
-    tap('Digital',scroll=True);tap('Record sale',scroll=True);wait('Sale confirmed',60);mark('Android digital sale confirmed')
+    tap('Digital',scroll=True);wait('Payment method: Digital',20,exact=True);mark('Digital payment selected')
+    tap('Record sale',scroll=True);mark('Record sale tapped');confirm('Sale confirmed.');mark('Android digital sale confirmed')
     scroll_to_top();tap('Back');tap('Record a daily expense',scroll=True)
-    tap('What was the expense?',scroll=True);adb('shell','input','text','Fixture%srent')
-    tap('Expense category',scroll=True);adb('shell','input','text','Rent')
-    tap('Amount',scroll=True);adb('shell','input','text','125.50');adb('shell','input','keyevent','4')
-    tap('Record expense',scroll=True);wait('Expense confirmed',60);mark('Android expense confirmed')
+    enter('What was the expense?','Fixture%srent',scroll=True)
+    enter('Expense category','Rent',scroll=True)
+    enter('Amount','125.50',scroll=True)
+    tap('Record expense',scroll=True);confirm('Expense confirmed.');mark('Android expense confirmed')
     scroll_to_top();tap('Back');tap('Collect udhaar',scroll=True)
-    tap('Collect udhaar — Fixture Credit Customer',scroll=True);tap('Amount received',scroll=True);adb('shell','input','text','2.50');adb('shell','input','keyevent','4')
-    tap('Record payment',scroll=True);wait('Payment confirmed',60);mark('Android udhaar collection confirmed')
+    tap('Collect udhaar — Fixture Credit Customer',scroll=True);enter('Amount received','2.50',scroll=True)
+    tap('Record payment',scroll=True);confirm('Payment confirmed.');mark('Android udhaar collection confirmed')
     after=state('state')
     for key in ['sales','movements']:
         if after['counts'][key]!=before['counts'][key]+1:raise AssertionError('Wrong fixture ledger count: '+key)
@@ -138,10 +168,13 @@ def main():
         raise AssertionError('Unexpected fixture sale or payment method')
     scroll_to_top();tap('Sign out');wait('Email address');print('PASS: Android fixture sign-in, catalog, sale, expense, collection, shared ledger, and sign-out')
 
+baseline={}
+
 if __name__=='__main__':
     try:main()
     except Exception as exc:
         print('FAIL:',str(exc),file=sys.stderr)
+        if baseline:report_deltas(baseline)
         try:
             root=snapshot()
             labels=['Fixture Rice','Quantity','Add to sale','Items in sale','Add an item to start a sale.','Total:',
@@ -154,7 +187,9 @@ if __name__=='__main__':
             # Only print fixed, known status fragments, never arbitrary text or field values.
             known=['Check the products and quantities.','The quantity is greater than the available stock.',
                    'Sale amount is too large.','BigInt','not implemented','not supported',
-                   'Add at least one product.','A product or price changed. Refresh and review the sale.']
+                   'Add at least one product.','A product or price changed. Refresh and review the sale.',
+                   'Could not safely start the sale.','Could not confirm this sale.','Request could not be confirmed',
+                   'Network request failed','Check the expense details.','Check the amount and balance due.']
             for _ in range(4):
                 messages=[label for label in known if find(root,label) is not None]
                 if messages:mark('Known test status: '+', '.join(messages));break

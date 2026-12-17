@@ -1,2 +1,1 @@
-Retry synthetic Android app package, then exercise the selected product, expense and collection.
-Test-only, no real shop data.
+Verify receipt banners, exact controls and all four Android fixture workflows. No live shop data.
