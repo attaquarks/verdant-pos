@@ -1,2 +1,1 @@
-Build and test the latest Windows fixture app, including Urdu accessibility fixes.
-Test-only; unsigned and not for release.
+Build fixture Windows app and test screen-to-bridge request wiring. No real shop data or release.

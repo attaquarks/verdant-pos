@@ -49,6 +49,34 @@ async function main(){await new Promise((r,j)=>{server.once('error',j);server.li
  await page.getByRole('button',{name:'Night mode'}).click();await expect(page.locator('main.dark')).toBeVisible();
  await page.getByRole('button',{name:'اردو'}).click();await expect(page.getByRole('button',{name:'سائن آؤٹ'})).toBeVisible();await expect(page.locator('html')).toHaveAttribute('lang','ur');await audit('Urdu night mode');
  await page.getByRole('button',{name:'سائن آؤٹ'}).click();await expect(page.getByLabel('ای میل پتہ')).toBeVisible();
- console.log('PASS: Windows app screens, sales, collections, expenses, Urdu, night mode and automated accessibility checks.');
+ // A separate renderer session exercises the app's Tauri bridge call shape.
+ // The Rust command and Windows WebView remain mocked here; native end-to-end is still required.
+ const bridgePage=await context.newPage();
+ await bridgePage.addInitScript(()=>{
+   const id='123e4567-e89b-42d3-a456-426614174000';
+   const item={id,name:'Fixture Rice',stock:'10.000',price:'5.00',version:null};
+   window.__bridgeCalls=[];
+   window.fetch=()=>{throw Error('Renderer must use the native bridge');};
+   window.__TAURI_INTERNALS__={invoke:async(command,args)=>{
+     if(command!=='fixture_request')throw Error('Unexpected command');
+     const request=args.request;window.__bridgeCalls.push(request);
+     const result=data=>({status:200,body:JSON.stringify(data)});
+     if(request.url==='http://127.0.0.1:54321/auth/v1/token?grant_type=password'&&request.method==='POST'&&!request.authorization)return result({access_token:'header.payload.signature'});
+     if(request.authorization!=='Bearer header.payload.signature')throw Error('Missing fixture authorization');
+     if(request.url==='http://127.0.0.1:3000/api/native/v1/catalog'&&request.method==='GET')return result({user:id,shop:id,today:'2026-12-15',items:[item]});
+     if(request.url==='http://127.0.0.1:3000/api/native/v1/sales'&&request.method==='POST')return result({ok:true,data:{id}});
+     throw Error('Unexpected bridge endpoint');
+   }};
+ });
+ await bridgePage.goto(`http://127.0.0.1:${server.address().port}`);
+ await bridgePage.getByLabel('Email address').fill('owner@verdant-fixture.test');await bridgePage.getByLabel('Password').fill('fixture');
+ await bridgePage.getByRole('button',{name:'Sign in',exact:true}).click();await expect(bridgePage.getByRole('heading',{name:'What do you need to do?'})).toBeVisible();
+ await bridgePage.getByRole('button',{name:'Sell to a customer'}).click();await bridgePage.locator('.product').filter({hasText:'Fixture Rice'}).getByRole('button',{name:'Sell to a customer'}).click();
+ await bridgePage.getByRole('button',{name:'Add to sale'}).click();await bridgePage.getByLabel('Payment method').selectOption('digital');await bridgePage.getByRole('button',{name:'Record sale'}).click();
+ await expect(bridgePage.getByRole('status')).toHaveText('Sale confirmed.');
+ const calls=await bridgePage.evaluate(()=>window.__bridgeCalls);const sale=calls.find(call=>call.url.endsWith('/sales'));
+ if(!sale||sale.method!=='POST'||JSON.parse(sale.body).payment_method!=='digital'||JSON.parse(sale.body).items.length!==1)throw Error('Fixture bridge sale request mismatch');
+ await bridgePage.close();
+ console.log('PASS: Windows screens, sales, collections, expenses, Urdu, night mode, automated accessibility, and mocked native bridge calls.');
  }finally{if(browser)await browser.close();server.close()}}
 main().catch(e=>{console.error(e);process.exitCode=1});
