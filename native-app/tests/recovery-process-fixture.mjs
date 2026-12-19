@@ -10,7 +10,11 @@ const identity={user:'123e4567-e89b-42d3-a456-426614174000',shop:'123e4567-e89b-
 const id='123e4567-e89b-42d3-a456-426614174002',receipt='123e4567-e89b-42d3-a456-426614174004';
 const lookup=async()=>phase==='confirmed'?{status:'confirmed',operation:'post_sale',data:{id:receipt}}:{status:'unknown'};
 const journal=createRecoveryJournal({identity,adapter,lookup});
-if(phase==='crash'){
+if(phase==='init'){
+ console.log(JSON.stringify(await journal.reconcile()));
+}else if(phase==='reserve'){
+ console.log(JSON.stringify(await journal.reserve(id,'post_sale')));
+}else if(phase==='crash'){
  if(await journal.reserve(id,'post_sale')!=='reserved')throw Error('Fixture could not reserve');
  process.kill(process.pid,'SIGKILL');
 }else if(phase==='unknown'){
