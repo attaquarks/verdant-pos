@@ -78,5 +78,11 @@ async function main(){await new Promise((r,j)=>{server.once('error',j);server.li
  if(!sale||sale.method!=='POST'||JSON.parse(sale.body).payment_method!=='digital'||JSON.parse(sale.body).items.length!==1)throw Error('Fixture bridge sale request mismatch');
  await bridgePage.close();
  console.log('PASS: Windows screens, sales, collections, expenses, Urdu, night mode, automated accessibility, and mocked native bridge calls.');
+ if(process.env.GITHUB_ACTIONS==='true' && process.env.RUNNER_OS==='Windows' && path.basename(__dirname)==='desktop'){
+   // Only a disposable hosted runner installs the fixture app; never a user's PC.
+   await browser.close();browser=null;
+   const result=require('node:child_process').spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-File',path.join(__dirname,'verify-installer.ps1')],{cwd:__dirname,stdio:'inherit',timeout:25*60*1000});
+   if(result.error || result.status!==0)throw Error('Fixture installer smoke failed.');
+ }
  }finally{if(browser)await browser.close();server.close()}}
 main().catch(e=>{console.error(e);process.exitCode=1});

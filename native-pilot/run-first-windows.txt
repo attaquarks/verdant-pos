@@ -1,1 +1,1 @@
-Build fixture Windows app and test screen-to-bridge request wiring. No real shop data or release.
+Build, install and open the fixture Windows application on a disposable hosted runner. No real shop data.
