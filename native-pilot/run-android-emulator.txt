@@ -1,1 +1,1 @@
-Verify receipt banners, exact controls and all four Android fixture workflows. No live shop data.
+2026-12-21: test Android Keystore recovery and force-stop using isolated synthetic fixtures.

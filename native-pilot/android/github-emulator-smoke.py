@@ -34,14 +34,10 @@ def ready(url):
 def main():
  print('Preparing disposable test backend for Android app.',flush=True)
  mark('Starting isolated backend preparation')
- run(['git','apply','--check','native-pilot/ledger-proof.patch'])
- run(['git','apply','native-pilot/ledger-proof.patch'])
- run(['git','apply','--check','native-pilot/expenses-proof.patch'])
- run(['git','apply','native-pilot/expenses-proof.patch'])
- run(['git','apply','--check','native-pilot/recovery-proof.patch'])
- run(['git','apply','native-pilot/recovery-proof.patch'])
- run(['git','apply','--check','native-pilot/credits-proof.patch'])
- run(['git','apply','native-pilot/credits-proof.patch'])
+ run(['node','native-app/scripts/sync-android-snapshot.cjs','--check'])
+ for patch in ('ledger','expenses','credits','recovery','durable-recovery'):
+  path=f'native-pilot/{patch}-proof.patch'
+  run(['git','apply','--check',path]);run(['git','apply',path])
  run(['npm','ci'],timeout=360)
  mark('Installed disposable backend dependencies')
  run(['npm','run','build'],timeout=600)
@@ -55,6 +51,8 @@ def main():
    mark('Disposable backend and authentication ready')
    run([sys.executable,'native-app/tests/android-live-smoke.py'],timeout=600)
    mark('Android app functional test passed')
+   run([sys.executable,'native-app/tests/android-force-stop-recovery.py'],timeout=650)
+   mark('Android protected recovery force-stop tests passed')
   finally:
    f.terminate();w.terminate()
    for proc in (f,w):

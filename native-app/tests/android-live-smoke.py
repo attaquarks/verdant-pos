@@ -145,15 +145,15 @@ def main():
     tap('Add to sale',scroll=True)
     wait('Total:',30,scroll=True);mark('Android sale basket prepared')
     tap('Digital',scroll=True);wait('Payment method: Digital',20,exact=True);mark('Digital payment selected')
-    tap('Record sale',scroll=True);mark('Record sale tapped');confirm('Sale confirmed.');mark('Android digital sale confirmed')
+    tap('Record sale',scroll=True);mark('Record sale tapped');confirm('Sale confirmed.');tap('Acknowledge receipt',scroll=True);mark('Android digital sale confirmed')
     scroll_to_top();tap('Back');tap('Record a daily expense',scroll=True)
     enter('What was the expense?','Fixture%srent',scroll=True)
     enter('Expense category','Rent',scroll=True)
     enter('Amount','125.50',scroll=True)
-    tap('Record expense',scroll=True);confirm('Expense confirmed.');mark('Android expense confirmed')
+    tap('Record expense',scroll=True);confirm('Expense confirmed.');tap('Acknowledge receipt',scroll=True);mark('Android expense confirmed')
     scroll_to_top();tap('Back');tap('Collect udhaar',scroll=True)
     tap('Collect udhaar — Fixture Credit Customer',scroll=True);enter('Amount received','2.50',scroll=True)
-    tap('Record payment',scroll=True);confirm('Payment confirmed.');mark('Android udhaar collection confirmed')
+    tap('Record payment',scroll=True);confirm('Payment confirmed.');tap('Acknowledge receipt',scroll=True);mark('Android udhaar collection confirmed')
     after=state('state')
     for key in ['sales','movements']:
         if after['counts'][key]!=before['counts'][key]+1:raise AssertionError('Wrong fixture ledger count: '+key)
@@ -181,7 +181,8 @@ if __name__=='__main__':
                     'Payment method','Digital','Record sale','Sale confirmed','Record expense','Expense confirmed','Sign in',
                     'Check the products and quantities.','The quantity is greater than the available stock.',
                     'A product or price changed. Refresh and review the sale.','Network request failed',
-                    'Could not confirm this sale.','Please wait','Sale amount is too large.']
+                    'Could not confirm this sale.','Please wait','Sale amount is too large.',
+                    'Transaction recovery','Acknowledge receipt','Recovery could not be checked']
             visible=[label for label in labels if find(root,label) is not None]
             mark('Visible test labels: '+(', '.join(visible) if visible else 'none'))
             # Only print fixed, known status fragments, never arbitrary text or field values.

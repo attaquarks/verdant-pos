@@ -7,14 +7,15 @@ export const kinds = Object.freeze({ post_sale: 'sale', record_expense: 'expense
 export const scopeOf = value => typeof value?.user === 'string' && typeof value?.shop === 'string' && UUID.test(value.user) && UUID.test(value.shop)
   ? `${value.user.toLowerCase()}:${value.shop.toLowerCase()}` : null;
 
+const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 const hasFields = (value, keys) => value && typeof value === 'object' && !Array.isArray(value) &&
-  Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+  Object.keys(value).length === keys.length && keys.every(key => hasOwn(value, key));
 const text = (v, max) => typeof v === 'string' && v.length <= max;
 const amount = (v, scale) => typeof v === 'string' && (scale === 3 ? /^(0|[1-9]\d{0,8})(\.\d{1,3})?$/ : /^(0|[1-9]\d{0,11})(\.\d{1,2})?$/).test(v);
 const method = v => v === 'cash' || v === 'digital';
 const base = ['version', 'state', 'requestId', 'operation'];
 function valid(entry) {
-  if (entry?.version !== 1 || typeof entry.requestId !== 'string' || !UUID.test(entry.requestId) || !Object.hasOwn(routes, entry.operation)) return false;
+  if (entry?.version !== 1 || typeof entry.requestId !== 'string' || !UUID.test(entry.requestId) || !hasOwn(routes, entry.operation)) return false;
   if (entry.state === 'confirmed') return hasFields(entry, [...base, 'receiptId']) && typeof entry.receiptId === 'string' && UUID.test(entry.receiptId);
   if (entry.state !== 'pending' || !hasFields(entry, [...base, 'body']) || !text(entry.body, 24000)) return false;
   const body = JSON.parse(entry.body);
