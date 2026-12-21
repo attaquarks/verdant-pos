@@ -32,7 +32,7 @@ class VerdantRecoveryModule : Module() {
           false
         } else {
           if (replacement == null) {
-            Os.unlink(file.path)
+            check(file.delete())
           } else {
             replaceFile(dir, file, encrypt(dir, scope, replacement))
           }
@@ -58,7 +58,7 @@ class VerdantRecoveryModule : Module() {
           lock.channel.lock().use {
             // Clean only orphaned encrypted temp files, never committed entries.
             checkNotNull(dir.listFiles()).filter { it.name.startsWith("pending-") && it.name.endsWith(".tmp") }
-              .forEach { Os.unlink(it.path) }
+              .forEach { check(it.delete()) }
             action(dir, File(dir, scope.replace(':', '_') + ".sealed"))
           }
         }
@@ -114,12 +114,12 @@ class VerdantRecoveryModule : Module() {
       FileOutputStream(temp).use { out -> out.write(sealed); out.fd.sync() }
       Os.rename(temp.path, dest.path)
     } finally {
-      if (temp.exists()) Os.unlink(temp.path)
+      if (temp.exists()) check(temp.delete())
     }
   }
 
   private fun syncDir(dir: File) {
-    val fd = Os.open(dir.path, OsConstants.O_RDONLY or OsConstants.O_DIRECTORY, 0)
+    val fd = Os.open(dir.path, OsConstants.O_RDONLY, 0)
     try { Os.fsync(fd) } finally { Os.close(fd) }
   }
 
