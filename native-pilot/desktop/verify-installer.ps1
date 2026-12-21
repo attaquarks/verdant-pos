@@ -37,3 +37,28 @@ try {
 } finally {
   if (-not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
 }
+
+# The legacy installer above remains a separate artifact. Test the newer
+# protected recovery code in native-app without replacing that installer.
+$appSource = Join-Path (Resolve-Path '../..').Path 'native-app/windows'
+$env:CARGO_TARGET_DIR = (Resolve-Path 'src-tauri/target').Path
+Push-Location $appSource
+try {
+  cargo +stable test --manifest-path src-tauri/recovery-store/Cargo.toml
+  Check-Exit 'Windows DPAPI fixture recovery tests'
+  Write-Output '::notice title=Verdant Windows test::DPAPI recovery tests passed, including forced process stop'
+  npm ci
+  Check-Exit 'Recovery app dependencies'
+  npm run build
+  Check-Exit 'Recovery interface build'
+  node verify-ui.cjs
+  Check-Exit 'Recovery interface restart simulation'
+  npm exec --yes --package=@tauri-apps/cli@2.9.6 -- tauri icon brand.svg
+  Check-Exit 'Recovery app icons'
+  npm exec --yes --package=@tauri-apps/cli@2.9.6 -- tauri build --no-bundle
+  Check-Exit 'Recovery-enabled native executable build'
+  Write-Output '::notice title=Verdant Windows test::Recovery-enabled native app compiled; ledger transaction through its WebView not tested'
+} finally {
+  Pop-Location
+  Remove-Item Env:CARGO_TARGET_DIR
+}

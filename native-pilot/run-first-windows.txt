@@ -1,1 +1,1 @@
-Build, install and open the fixture Windows application on a disposable hosted runner. No real shop data.
+2026-12-21: verify fixture DPAPI recovery, process termination and native build.

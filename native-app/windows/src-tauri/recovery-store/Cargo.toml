@@ -1,0 +1,9 @@
+[package]
+name = "verdant-fixture-recovery-store"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[target.'cfg(windows)'.dependencies]
+rusqlite = { version = "=0.37.0", features = ["bundled"] }
+windows-sys = { version = "=0.59.0", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }

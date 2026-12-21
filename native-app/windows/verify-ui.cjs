@@ -55,27 +55,55 @@ async function main(){await new Promise((r,j)=>{server.once('error',j);server.li
  await bridgePage.addInitScript(()=>{
    const id='123e4567-e89b-42d3-a456-426614174000';
    const item={id,name:'Fixture Rice',stock:'10.000',price:'5.00',version:null};
-   window.__bridgeCalls=[];
+   const scope=`${id}:${id}`;
    window.fetch=()=>{throw Error('Renderer must use the native bridge');};
    window.__TAURI_INTERNALS__={invoke:async(command,args)=>{
+     // Test-only synthetic stand-in for DPAPI; production code has no web storage fallback.
+     if(command==='recovery_read'||command==='recovery_replace'){
+       if(args.scope!==scope)throw Error('Unexpected recovery scope');
+       const stored=sessionStorage.getItem('mockRecovery');
+       if(command==='recovery_read')return stored;
+       if(stored!==args.expected)return false;
+       if(args.replacement===null)sessionStorage.removeItem('mockRecovery');else sessionStorage.setItem('mockRecovery',args.replacement);
+       return true;
+     }
      if(command!=='fixture_request')throw Error('Unexpected command');
-     const request=args.request;window.__bridgeCalls.push(request);
+     const request=args.request;
      const result=data=>({status:200,body:JSON.stringify(data)});
      if(request.url==='http://127.0.0.1:54321/auth/v1/token?grant_type=password'&&request.method==='POST'&&!request.authorization)return result({access_token:'header.payload.signature'});
      if(request.authorization!=='Bearer header.payload.signature')throw Error('Missing fixture authorization');
-     if(request.url==='http://127.0.0.1:3000/api/native/v1/catalog'&&request.method==='GET')return result({user:id,shop:id,today:'2026-12-15',items:[item]});
-     if(request.url==='http://127.0.0.1:3000/api/native/v1/sales'&&request.method==='POST')return result({ok:true,data:{id}});
+     if(request.url==='http://127.0.0.1:3000/api/native/v1/catalog'&&request.method==='GET')return result({user:id,shop:id,today:'2026-12-15',recovery_protocol:'scoped-v1',items:[item]});
+     if(request.expectedScope!==scope)throw Error('Recovery bridge missed original scope');
+     if(request.url==='http://127.0.0.1:3000/api/native/v1/recovery/sales'&&request.method==='POST'){
+       if(JSON.parse(sessionStorage.getItem('mockRecovery')).body!==request.body)throw Error('Did not reserve before POST');
+       if(sessionStorage.getItem('mockPosted'))throw Error('POST repeated a confirmed transaction');
+       sessionStorage.setItem('mockPosted',request.body);
+       throw Error('Synthetic lost response');
+     }
+     if(request.method==='GET'&&request.url.endsWith(`/recovery/${JSON.parse(sessionStorage.getItem('mockPosted')).request_id}`))return result({status:'confirmed',operation:'post_sale',data:{id}});
      throw Error('Unexpected bridge endpoint');
    }};
  });
  await bridgePage.goto(`http://127.0.0.1:${server.address().port}`);
- await bridgePage.getByLabel('Email address').fill('owner@verdant-fixture.test');await bridgePage.getByLabel('Password').fill('fixture');
- await bridgePage.getByRole('button',{name:'Sign in',exact:true}).click();await expect(bridgePage.getByRole('heading',{name:'What do you need to do?'})).toBeVisible();
+ async function bridgeSignIn(){
+   await bridgePage.getByLabel('Email address').fill('owner@verdant-fixture.test');await bridgePage.getByLabel('Password').fill('fixture');
+   await bridgePage.getByRole('button',{name:'Sign in',exact:true}).click();await expect(bridgePage.getByRole('heading',{name:'What do you need to do?'})).toBeVisible();
+ }
+ await bridgeSignIn();
  await bridgePage.getByRole('button',{name:'Sell to a customer'}).click();await bridgePage.locator('.product').filter({hasText:'Fixture Rice'}).getByRole('button',{name:'Sell to a customer'}).click();
  await bridgePage.getByRole('button',{name:'Add to sale'}).click();await bridgePage.getByLabel('Payment method').selectOption('digital');await bridgePage.getByRole('button',{name:'Record sale'}).click();
- await expect(bridgePage.getByRole('status')).toHaveText('Sale confirmed.');
- const calls=await bridgePage.evaluate(()=>window.__bridgeCalls);const sale=calls.find(call=>call.url.endsWith('/sales'));
- if(!sale||sale.method!=='POST'||JSON.parse(sale.body).payment_method!=='digital'||JSON.parse(sale.body).items.length!==1)throw Error('Fixture bridge sale request mismatch');
+ await expect(bridgePage.getByRole('button',{name:'Retry the saved transaction'})).toBeVisible();
+ await expect(bridgePage.getByRole('button',{name:'Record sale'})).toBeDisabled();
+ const sale=await bridgePage.evaluate(()=>JSON.parse(sessionStorage.getItem('mockPosted')));
+ if(sale.payment_method!=='digital'||sale.items.length!==1)throw Error('Fixture bridge sale request mismatch');
+ await bridgePage.reload();await bridgeSignIn();
+ await expect(bridgePage.getByRole('button',{name:'Check saved transaction'})).toBeVisible();
+ await bridgePage.getByRole('button',{name:'Retry the saved transaction'}).click();
+ await expect(bridgePage.getByRole('button',{name:'Acknowledge receipt'})).toBeVisible();
+ await bridgePage.reload();await bridgeSignIn();
+ await expect(bridgePage.getByRole('button',{name:'Acknowledge receipt'})).toBeVisible();
+ await bridgePage.getByRole('button',{name:'Acknowledge receipt'}).click();
+ await expect(bridgePage.getByRole('heading',{name:'Transaction recovery'})).toHaveCount(0);
  await bridgePage.close();
  console.log('PASS: Windows screens, sales, collections, expenses, Urdu, night mode, automated accessibility, and mocked native bridge calls.');
  if(process.env.GITHUB_ACTIONS==='true' && process.env.RUNNER_OS==='Windows' && path.basename(__dirname)==='desktop'){

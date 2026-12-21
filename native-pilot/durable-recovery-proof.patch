@@ -1,0 +1,70 @@
+diff --git a/src/lib/native-spike-context.ts b/src/lib/native-spike-context.ts
+--- a/src/lib/native-spike-context.ts
++++ b/src/lib/native-spike-context.ts
+@@ -30,5 +30,10 @@
+   const context = await resolveUserContext(client, token);
+   if (!context.shop || !context.membership?.is_active)
+     throw new AppError("Shop access unavailable.", 403);
++  // A recovery request is bound to the authenticated user and server-selected
++  // shop. This header is an assertion, never a way to choose the shop.
++  const expected = request.headers.get("x-verdant-fixture-scope");
++  if (expected !== null && expected !== `${context.user.id}:${context.shop.id}`)
++    throw new AppError("The original transaction shop does not match the active shop.", 409);
+   return { ...context, shop: context.shop };
+ }
+diff --git a/src/app/api/native/v1/catalog/route.ts b/src/app/api/native/v1/catalog/route.ts
+--- a/src/app/api/native/v1/catalog/route.ts
++++ b/src/app/api/native/v1/catalog/route.ts
+@@ -26,6 +26,7 @@
+     if (error) throw databaseError(error);
+     const versions = new Map((photos.data ?? []).map((p) => [p.product_id, p.version]));
+     return json({
++      recovery_protocol: "scoped-v1",
+       user: user.id,
+       shop: shop.id,
+       today: todayIn(shop.time_zone),
+diff --git a/src/app/api/native/v1/recovery/[operation]/route.ts b/src/app/api/native/v1/recovery/[operation]/route.ts
+new file mode 100644
+--- /dev/null
++++ b/src/app/api/native/v1/recovery/[operation]/route.ts
+@@ -0,0 +1,40 @@
++import { AppError } from "@/lib/errors";
++import { errorResponse } from "@/lib/http";
++import { POST as sale } from "../../sales/route";
++import { POST as expense } from "../../expenses/route";
++import { POST as collect } from "../../credits/route";
++import { GET as status } from "../../transactions/[id]/route";
++
++type Params = { params: Promise<{ operation: string }> };
++const SCOPE = /^[0-9a-f-]{36}:[0-9a-f-]{36}$/;
++function requireScope(request: Request) {
++  if (!SCOPE.test(request.headers.get("x-verdant-fixture-scope") ?? ""))
++    throw new AppError("The original transaction scope is required.", 400);
++}
++function failure(error: unknown) {
++  const response = errorResponse(error);
++  response.headers.set("Cache-Control", "private, no-store");
++  response.headers.set("Vary", "Authorization, X-Verdant-Fixture-Scope");
++  return response;
++}
++
++// Separate fixture protocol: older servers cannot silently accept a scoped
++// retry after ignoring its header. Delegates still enforce local-only auth.
++export async function POST(request: Request, { params }: Params) {
++  try {
++    requireScope(request);
++    switch ((await params).operation) {
++      case "sales": return await sale(request);
++      case "expenses": return await expense(request);
++      case "credits": return await collect(request);
++      default: throw new AppError("Not found.", 404);
++    }
++  } catch (error) { return failure(error); }
++}
++
++export async function GET(request: Request, { params }: Params) {
++  try {
++    requireScope(request);
++    return await status(request, { params: params.then(({ operation }) => ({ id: operation })) });
++  } catch (error) { return failure(error); }
++}
