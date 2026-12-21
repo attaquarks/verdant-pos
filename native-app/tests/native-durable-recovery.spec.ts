@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { createVerdantClient, type DurableRecoveryAdapter } from '../../native-app/shared/verdant-client.js';
-import { APP_ORIGIN, FIXTURE_CONTROL_HEADER, FIXTURE_CONTROL_VALUE, FIXTURE_ORIGIN, FIXTURE_CREDENTIALS } from './fixture-config';
+import { APP_ORIGIN, FIXTURE_CONTROL_HEADER, FIXTURE_CONTROL_VALUE, FIXTURE_ORIGIN, FIXTURE_CREDENTIALS } from '../../tests/e2e/fixture-config';
 
 const headers = {[FIXTURE_CONTROL_HEADER]:FIXTURE_CONTROL_VALUE};
 const fixtures = ['sale','collection','expense'] as const;
