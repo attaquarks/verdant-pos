@@ -57,7 +57,14 @@ try {
   Check-Exit 'Recovery app icons'
   npm exec --yes --package=@tauri-apps/cli@2.9.6 -- tauri build --no-bundle
   Check-Exit 'Recovery-enabled native executable build'
-  Write-Output '::notice title=Verdant Windows test::Recovery-enabled native app compiled; ledger transaction through its WebView not tested'
+  Write-Output '::notice title=Verdant Windows test::Recovery-enabled native app compiled'
+  # Uses only the built fixture executable, a disposable local-only PGlite
+  # backend, and a temporary WebView2 debugging port on this hosted runner.
+  Push-Location (Resolve-Path '../..')
+  try {
+    node native-app/tests/windows-native-recovery.cjs
+    Check-Exit 'Windows real native recovery and ledger test'
+  } finally { Pop-Location }
 } finally {
   Pop-Location
   Remove-Item Env:CARGO_TARGET_DIR
