@@ -11,7 +11,12 @@ const paths=[
   ...['verdant-client.js','durable-recovery.js','words.js','package.json'].map(f=>['shared/'+f,'shared/'+f]),
 ];
 for(const [from,to] of paths){
-  const expected=fs.readFileSync(path.join(source,from));
+  let expected=fs.readFileSync(path.join(source,from));
+  if(to==='App.jsx'){
+    // Expo prebuild instruments only the specific disposable GitHub job.
+    const plugin=require(path.join(target,'fixture-recovery-plugin.cjs'));
+    if(plugin.enabled())expected=Buffer.from(plugin.overlay(expected.toString('utf8')));
+  }
   const out=path.join(target,to);
   if(check){if(!expected.equals(fs.readFileSync(out)))throw Error(`Outdated Android snapshot: ${to}`);}
   else{fs.mkdirSync(path.dirname(out),{recursive:true});fs.writeFileSync(out,expected);}

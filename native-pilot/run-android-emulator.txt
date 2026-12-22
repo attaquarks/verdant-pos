@@ -1,1 +1,1 @@
-2026-12-22: compile with public Android file APIs, then test both protected force-stop recovery cases.
+2026-12-22: check unreadable protected record blocks writes and preserves its synthetic pending sale.

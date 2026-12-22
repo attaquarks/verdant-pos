@@ -34,6 +34,7 @@ def ready(url):
 def main():
  print('Preparing disposable test backend for Android app.',flush=True)
  mark('Starting isolated backend preparation')
+ run([sys.executable,'native-app/tests/android-unreadable-driver-test.py'],timeout=60)
  run(['node','native-app/scripts/sync-android-snapshot.cjs','--check'])
  for patch in ('ledger','expenses','credits','recovery','durable-recovery'):
   path=f'native-pilot/{patch}-proof.patch'
@@ -51,7 +52,7 @@ def main():
    mark('Disposable backend and authentication ready')
    run([sys.executable,'native-app/tests/android-live-smoke.py'],timeout=600)
    mark('Android app functional test passed')
-   run([sys.executable,'native-app/tests/android-force-stop-recovery.py'],timeout=650)
+   run([sys.executable,'native-app/tests/android-force-stop-recovery.py'],timeout=1200)
    mark('Android protected recovery force-stop tests passed')
   finally:
    f.terminate();w.terminate()

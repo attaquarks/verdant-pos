@@ -187,6 +187,66 @@ def after_collection(relay, fixture):
     ui.mark('Force-stop after collection commit: receipt recovered without a second POST and survived another restart')
 
 
+def unreadable_record(relay, fixture):
+    # The test-only native module runs as this app's own UID on the disposable
+    # emulator. It temporarily removes read permission from exactly one file;
+    # it does not alter the encrypted record, key, or Android sandbox.
+    before=ui.state('state')
+    route='/api/native/v1/recovery/sales'
+    credit='/api/native/v1/recovery/credits';expense='/api/native/v1/recovery/expenses'
+    initial={r:len(relay.attempts(r)) for r in (route,credit,expense)}
+    gate=relay.arm(route,'before')
+    try:
+        ui.tap('Sell to a customer',scroll=True)
+        ui.tap('Sell to a customer — Fixture Rice',scroll=True)
+        ui.tap('Add to sale',scroll=True)
+        ui.tap('Record sale',scroll=True)
+        assert gate.reached.wait(35), 'Pending sale did not reach the interruption point'
+        assert_delta(before['counts'])
+        force_stop()
+    finally: gate.release.set()
+    sign_in()
+    ui.wait('Retry the saved transaction',30,exact=True)
+    ui.tap('TEST: Make recovery unreadable',scroll=True)
+    view='home'
+    try:
+        ui.wait('TEST: recovery file is unreadable',30,scroll=True,exact=True)
+        ui.tap('Check saved transaction',scroll=True)
+        ui.wait('Recovery could not be checked. New transactions remain blocked until recovery is available.',30,scroll=True,up=True,exact=True)
+        # Check each kind of new transaction is actually disabled in the real UI.
+        ui.tap('Sell to a customer',scroll=True);view='sale'
+        _,control=ui.wait('Sell to a customer — Fixture Rice',30,scroll=True,exact=True)
+        assert control.get('enabled')=='false', 'A new sale was not blocked'
+        ui.scroll_to_top();ui.tap('Back',scroll=True);view='home'
+        ui.tap('Record a daily expense',scroll=True);view='expense'
+        _,control=ui.wait('Record expense',30,scroll=True,exact=True)
+        assert control.get('enabled')=='false', 'A new expense was not blocked'
+        ui.scroll_to_top();ui.tap('Back',scroll=True);view='home'
+        ui.tap('Collect udhaar',scroll=True);view='credit'
+        _,control=ui.wait('Collect udhaar — Fixture Credit Customer',30,scroll=True,exact=True)
+        assert control.get('enabled')=='false', 'A new payment was not blocked'
+        assert_delta(before['counts'])
+        assert len(relay.attempts(route))==initial[route]+1, 'A new sale was sent during a read failure'
+        assert len(relay.attempts(credit))==initial[credit], 'A new payment was sent during a read failure'
+        assert len(relay.attempts(expense))==initial[expense], 'A new expense was sent during a read failure'
+        ui.mark('Unreadable protected file blocked new synthetic sales, payments and expenses')
+    finally:
+        # The fixture control restores the exact original permission bits.
+        if view!='home':
+            ui.scroll_to_top();ui.tap('Back',scroll=True)
+        ui.tap('TEST: Restore recovery access',scroll=True)
+        ui.wait('TEST: recovery access restored',30,scroll=True,exact=True)
+    ui.tap('Check saved transaction',scroll=True)
+    ui.confirm('The result is still unknown. Do not enter a new transaction for the same sale or payment.')
+    ui.tap('Retry the saved transaction',scroll=True)
+    ui.confirm('Sale confirmed.')
+    attempts=relay.attempts(route)
+    assert len(attempts)==initial[route]+2 and attempts[-1]==attempts[-2], 'Restored recovery did not retry the original sale'
+    assert_delta(before['counts'],sales=1,payments=1,movements=1,cashbook=1,requests=1)
+    ui.tap('Acknowledge receipt',scroll=True)
+    ui.mark('Original protected sale survived read failure and was recovered exactly once')
+
+
 def main():
     fixture=ui.state('reset','POST')  # Previous smoke already acknowledged all its receipts.
     relay=Relay()
@@ -196,6 +256,7 @@ def main():
         force_stop();sign_in()
         before_sale(relay,fixture)
         after_collection(relay,fixture)
+        unreadable_record(relay,fixture)
     finally:
         relay.shutdown();relay.server_close();thread.join(timeout=5)
         ui.adb('reverse','tcp:3000','tcp:3000')
