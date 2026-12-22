@@ -1,1 +1,1 @@
-2026-12-22: exercise actual fixture WebView recovery with an isolated synthetic ledger.
+2026-12-22: rerun Windows fixture recovery with safe failure-stage diagnostics.

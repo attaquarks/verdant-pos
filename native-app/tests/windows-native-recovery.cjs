@@ -25,6 +25,7 @@ const env = {...process.env, CI:'1', NEXT_TELEMETRY_DISABLED:'1',
   R2_MACHINE_PASSWORD:'fixture-machine-password', R2_MACHINE_USER_ID:'20000000-0000-4000-8000-000000000001',
   R2_OPERATOR_CONFIG_CONFIRMED:'yes', R2_EXCLUSIVE_WRITER_CONFIRMED:'yes'};
 delete env.VERCEL;
+let phase='starting fixture';
 const note = text => console.log(`::notice title=Verdant Windows recovery::${text}`);
 const pause = ms => new Promise(resolve=>setTimeout(resolve,ms));
 const withTimeout = (promise, ms, description) => new Promise((resolve,reject)=>{
@@ -164,19 +165,24 @@ async function login(page) {
 async function main() {
   const appDir=path.join(process.env.LOCALAPPDATA||'', 'com.verdantpos.fixture.desktop');
   if(!process.env.LOCALAPPDATA||fs.existsSync(appDir))throw Error('Fixture app data already exists; refusing to replace it.');
+  phase='apply fixture-only patches';
   for(const name of ['ledger','expenses','credits','recovery','durable-recovery']){
     cmd('git',['apply','--check',`native-pilot/${name}-proof.patch`]);cmd('git',['apply',`native-pilot/${name}-proof.patch`]);
   }
+  phase='build isolated ledger server';
   cmd(process.execPath,['node_modules/next/dist/bin/next','build'],{timeout:600000});
   const fixture=startNode(['--import','tsx','tests/e2e/fixture-server.ts'],{NODE_ENV:'test'});
   const next=startNode(['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3001']);
   const relay=createRelay();let instance;
   try{
+    phase='start isolated auth and ledger servers';
     await ready('http://127.0.0.1:54321/__fixture/ready');
     await ready('http://127.0.0.1:3001/login');await relay.start();
     const before=await state('reset','POST');
+    phase='open and sign into the native Windows fixture';
     instance=await openApp();await login(instance.page);
     let page=instance.page;
+    phase='stage a synthetic sale before ledger delivery';
     const saleRoute='/api/native/v1/recovery/sales',sale=relay.arm(saleRoute,'before');
     await page.getByRole('button',{name:'Sell to a customer',exact:true}).click();
     await page.locator('.product').filter({hasText:'Fixture Rice'}).getByRole('button',{name:'Sell to a customer'}).click();
@@ -185,10 +191,12 @@ async function main() {
     await page.getByRole('button',{name:'Record sale'}).click();
     await withTimeout(sale.reached,10000,'Sale did not reach the pre-ledger interruption point.');
     assertDelta(before,await state('state'));
+    phase='stop and restart the native app with a pending sale';
     await stopApp(instance);instance=null;relay.release(sale);
     instance=await openApp();page=instance.page;await login(page);
     await expect(page.getByRole('button',{name:'Retry the saved transaction'})).toBeVisible();
     assert.equal(relay.attempts(saleRoute).length,1,'Sign-in repeated the sale.');
+    phase='check and retry the original pending sale';
     await page.getByRole('button',{name:'Check saved transaction'}).click();
     await expect(page.getByRole('status')).toHaveText('The result is still unknown. Do not enter a new transaction for the same sale or payment.');
     assertDelta(before,await state('state'));assert.equal(relay.attempts(saleRoute).length,1,'Status check repeated the sale.');
@@ -200,6 +208,7 @@ async function main() {
     await page.getByRole('button',{name:'Acknowledge receipt'}).click();
     note('Before-ledger native stop: an explicit identical retry recorded exactly one synthetic sale.');
 
+    phase='record synthetic udhaar before withholding the response';
     const creditRoute='/api/native/v1/recovery/credits',credit=relay.arm(creditRoute,'after');
     await page.getByRole('button',{name:'Back',exact:true}).click();
     await page.getByRole('button',{name:'Collect udhaar',exact:true}).click();
@@ -207,11 +216,13 @@ async function main() {
     await page.getByLabel('Amount received').fill('2.50');await page.getByRole('button',{name:'Record payment'}).click();
     const result=await withTimeout(credit.reached,10000,'Payment did not reach the post-ledger interruption point.');
     assert.equal(result.status,200);assertDelta(before,await state('state'),{sales:1,payments:2,movements:1,cashbook:2,requests:2});
+    phase='stop and restart after payment is recorded';
     await stopApp(instance);instance=null;relay.release(credit);
     instance=await openApp();page=instance.page;await login(page);
     await page.getByRole('button',{name:'Check saved transaction'}).click();
     await expect(page.getByRole('button',{name:'Acknowledge receipt'})).toBeVisible({timeout:30000});
     assert.equal(relay.attempts(creditRoute).length,1,'Already-recorded payment was sent twice.');
+    phase='verify receipt survives another native restart';
     await stopApp(instance);instance=null;
     instance=await openApp();page=instance.page;await login(page);
     await expect(page.getByRole('button',{name:'Acknowledge receipt'})).toBeVisible();
@@ -231,7 +242,8 @@ async function main() {
 if(require.main===module)main().catch(error=>{
   // Only fixed test labels and error classes, never tokens, request payloads or full screen text.
   console.error('Windows native recovery test failed:',error?.message?.slice(0,350));
-  console.log('::error title=Verdant Windows recovery::Native recovery test failed; inspect the fixture-only runner output.');
+  const detail=(error?.name||'Error').replace(/[^A-Za-z]/g,'').slice(0,40);
+  console.log(`::error title=Verdant Windows recovery::Failure during ${phase} (${detail}).`);
   process.exitCode=1;
 });
 module.exports={createRelay};
