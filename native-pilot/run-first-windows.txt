@@ -1,1 +1,1 @@
-2026-12-22: rerun Windows fixture recovery with safe failure-stage diagnostics.
+2026-12-23: attach the Windows fixture WebView with embedded defaults and verify dashboard recovery navigation.

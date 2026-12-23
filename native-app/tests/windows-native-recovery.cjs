@@ -26,6 +26,7 @@ const env = {...process.env, CI:'1', NEXT_TELEMETRY_DISABLED:'1',
   R2_OPERATOR_CONFIG_CONFIRMED:'yes', R2_EXCLUSIVE_WRITER_CONFIRMED:'yes'};
 delete env.VERCEL;
 let phase='starting fixture';
+let nativeStage=null;
 const note = text => console.log(`::notice title=Verdant Windows recovery::${text}`);
 const pause = ms => new Promise(resolve=>setTimeout(resolve,ms));
 const withTimeout = (promise, ms, description) => new Promise((resolve,reject)=>{
@@ -115,23 +116,41 @@ async function freePort() {
   const port=server.address().port;await new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()));return port;
 }
 async function openApp() {
+  nativeStage='locate recovery test executable';
   const target=process.env.CARGO_TARGET_DIR;
   if(!target)throw Error('Expected the test build output directory.');
   const exe=path.join(target,'release','verdant-pos-desktop-test.exe');
   if(!fs.existsSync(exe))throw Error('Recovery-enabled fixture executable was not built.');
   const port=await freePort();
   const profile=fs.mkdtempSync(path.join(os.tmpdir(),'verdant-webview2-test-'));
+  nativeStage='launch recovery test executable';
   const app=spawn(exe,[],{cwd:root,env:{...env,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:`--remote-debugging-port=${port}`,
     WEBVIEW2_USER_DATA_FOLDER:profile},stdio:'ignore',windowsHide:false});
-  app.on('error',()=>{});
+  let launchFailed=false;
+  app.once('error',()=>{launchFailed=true});
   let browser;
   try {
+    const endpoint=`http://127.0.0.1:${port}`;
     const end=Date.now()+45000;
+    let endpointReady=false;
     while(Date.now()<end){
-      if(app.exitCode!==null || app.signalCode!==null)throw Error('Native fixture app exited during startup.');
-      try{browser=await chromium.connectOverCDP(`http://127.0.0.1:${port}`,{timeout:3000});break}catch{await pause(500)}
+      if(launchFailed || app.exitCode!==null || app.signalCode!==null){
+        nativeStage='native recovery executable exited during startup';
+        throw Error('Native fixture app exited during startup.');
+      }
+      nativeStage='wait for the loopback WebView2 test endpoint';
+      try {
+        const response=await fetch(`${endpoint}/json/version`,{signal:AbortSignal.timeout(1500)});
+        if(response.ok && typeof (await response.json()).webSocketDebuggerUrl==='string'){endpointReady=true;break;}
+      } catch {}
+      await pause(350);
     }
-    if(!browser)throw Error('Native WebView test connection did not start.');
+    if(!endpointReady)throw Error('Native WebView test endpoint did not become ready.');
+    // Avoid regular browser download/emulation overrides on the embedded view.
+    // isWebView also lets this pinned Playwright retry discovering its context.
+    nativeStage='attach Playwright to the embedded Windows WebView';
+    browser=await chromium.connectOverCDP(endpoint,{timeout:20000,noDefaults:true,isWebView:true,isLocal:true});
+    nativeStage='find the local fixture page in the Windows WebView';
     let page;
     const deadline=Date.now()+30000;
     while(Date.now()<deadline&&!page){
@@ -139,8 +158,11 @@ async function openApp() {
       if(!page)await pause(250);
     }
     if(!page)throw Error('Native app WebView was not found.');
+    nativeStage='verify the Windows fixture sign-in form and native bridge';
+    page.setDefaultTimeout(20000);
     await expect(page.getByLabel('Email address')).toBeVisible({timeout:20000});
     assert.equal(await page.evaluate(()=>Boolean(window.__TAURI_INTERNALS__)),true,'Expected actual native Tauri bridge.');
+    nativeStage=null;
     return {app,browser,page};
   } catch (error) {
     terminate(app);
@@ -156,11 +178,15 @@ async function stopApp(instance) {
   }),15000,'Native app did not terminate.');
   try{await instance.browser.close()}catch{}
 }
+const dashboard=page=>page.getByRole('heading',{name:'What do you need to do?',exact:true});
 async function login(page) {
+  nativeStage='fill the synthetic sign-in form';
   await page.getByLabel('Email address').fill('owner@verdant-fixture.test');
   await page.getByLabel('Password').fill('Verdant-fixture-owner-2026!');
   await page.getByRole('button',{name:'Sign in',exact:true}).click();
-  await expect(page.getByRole('heading',{name:'What do you need to do?'})).toBeVisible({timeout:45000});
+  nativeStage='load the synthetic dashboard after native sign-in';
+  await expect(dashboard(page)).toBeVisible({timeout:45000});
+  nativeStage=null;
 }
 async function main() {
   const appDir=path.join(process.env.LOCALAPPDATA||'', 'com.verdantpos.fixture.desktop');
@@ -206,11 +232,13 @@ async function main() {
     assert.equal(JSON.parse(attempts[0]).items[0].product_id,before.fixture.products.rice);
     assertDelta(before,await state('state'),{sales:1,payments:1,movements:1,cashbook:1,requests:1});
     await page.getByRole('button',{name:'Acknowledge receipt'}).click();
+    await expect(page.getByRole('heading',{name:'Transaction recovery'})).toHaveCount(0);
     note('Before-ledger native stop: an explicit identical retry recorded exactly one synthetic sale.');
 
     phase='record synthetic udhaar before withholding the response';
     const creditRoute='/api/native/v1/recovery/credits',credit=relay.arm(creditRoute,'after');
-    await page.getByRole('button',{name:'Back',exact:true}).click();
+    // Native restart returns to the dashboard, not to the sale screen.
+    await expect(dashboard(page)).toBeVisible();
     await page.getByRole('button',{name:'Collect udhaar',exact:true}).click();
     await page.locator('.product').filter({hasText:'Fixture Credit Customer'}).getByRole('button',{name:'Collect udhaar'}).click();
     await page.getByLabel('Amount received').fill('2.50');await page.getByRole('button',{name:'Record payment'}).click();
@@ -241,9 +269,9 @@ async function main() {
 }
 if(require.main===module)main().catch(error=>{
   // Only fixed test labels and error classes, never tokens, request payloads or full screen text.
-  console.error('Windows native recovery test failed:',error?.message?.slice(0,350));
   const detail=(error?.name||'Error').replace(/[^A-Za-z]/g,'').slice(0,40);
-  console.log(`::error title=Verdant Windows recovery::Failure during ${phase} (${detail}).`);
+  const stage=nativeStage?`${phase}: ${nativeStage}`:phase;
+  console.log(`::error title=Verdant Windows recovery::Failure during ${stage} (${detail}).`);
   process.exitCode=1;
 });
 module.exports={createRelay};
