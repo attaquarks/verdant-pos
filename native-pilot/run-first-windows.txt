@@ -1,1 +1,1 @@
-2026-12-23: attach the Windows fixture WebView with embedded defaults and verify dashboard recovery navigation.
+2026-12-23: test native Windows recovery with UI Automation, without WebView debugging.

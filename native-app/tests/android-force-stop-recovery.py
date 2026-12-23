@@ -211,8 +211,16 @@ def unreadable_record(relay, fixture):
     view='home'
     try:
         ui.wait('TEST: recovery file is unreadable',30,scroll=True,exact=True)
+        force_stop()
+        sign_in()
+        # No Check tap yet: the new process must fail closed during sign-in.
+        unavailable='Recovery could not be checked. New transactions remain blocked until recovery is available.'
+        ui.wait(unavailable,30,scroll=True,up=True,exact=True)
+        assert_delta(before['counts'])
+        assert len(relay.attempts(route))==initial[route]+1, 'Startup resent the original sale'
+        ui.mark('Android started while the protected record was unreadable and did not send the sale')
         ui.tap('Check saved transaction',scroll=True)
-        ui.wait('Recovery could not be checked. New transactions remain blocked until recovery is available.',30,scroll=True,up=True,exact=True)
+        ui.wait(unavailable,30,scroll=True,up=True,exact=True)
         # Check each kind of new transaction is actually disabled in the real UI.
         ui.tap('Sell to a customer',scroll=True);view='sale'
         _,control=ui.wait('Sell to a customer — Fixture Rice',30,scroll=True,exact=True)
@@ -244,7 +252,7 @@ def unreadable_record(relay, fixture):
     assert len(attempts)==initial[route]+2 and attempts[-1]==attempts[-2], 'Restored recovery did not retry the original sale'
     assert_delta(before['counts'],sales=1,payments=1,movements=1,cashbook=1,requests=1)
     ui.tap('Acknowledge receipt',scroll=True)
-    ui.mark('Original protected sale survived read failure and was recovered exactly once')
+    ui.mark('Original protected sale survived a restart while unreadable and was recovered exactly once')
 
 
 def main():

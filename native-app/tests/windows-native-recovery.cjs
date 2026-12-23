@@ -2,16 +2,15 @@
  * loopback auth + PGlite fixture, with a loopback interruption relay.
  * No app test hooks, mocked native bridge, production endpoints, or real data.
  */
-const { spawn, spawnSync } = require('node:child_process');
+const { execFile, spawn, spawnSync } = require('node:child_process');
 const { createServer, request } = require('node:http');
 const { once } = require('node:events');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const { chromium, expect } = require('@playwright/test');
 
-if (require.main === module && (process.platform !== 'win32' || process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_OS !== 'Windows'))
+if (require.main === module && (process.platform !== 'win32' || process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_OS !== 'Windows' ||
+    process.env.GITHUB_REPOSITORY !== 'attaquarks/verdant-pos' || process.env.GITHUB_REF !== 'refs/heads/pilot/native-cloud-20261212'))
   throw Error('This test is restricted to a disposable GitHub Windows runner.');
 const root = path.resolve(__dirname, '../..');
 const env = {...process.env, CI:'1', NEXT_TELEMETRY_DISABLED:'1',
@@ -25,6 +24,8 @@ const env = {...process.env, CI:'1', NEXT_TELEMETRY_DISABLED:'1',
   R2_MACHINE_PASSWORD:'fixture-machine-password', R2_MACHINE_USER_ID:'20000000-0000-4000-8000-000000000001',
   R2_OPERATOR_CONFIG_CONFIRMED:'yes', R2_EXCLUSIVE_WRITER_CONFIRMED:'yes'};
 delete env.VERCEL;
+delete env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS;
+delete env.WEBVIEW2_PIPE_FOR_SCRIPT_DEBUGGER;
 let phase='starting fixture';
 let nativeStage=null;
 const note = text => console.log(`::notice title=Verdant Windows recovery::${text}`);
@@ -111,81 +112,60 @@ function createRelay() {
     close(){server.closeAllConnections();server.close()},
   };
 }
-async function freePort() {
-  const server=createServer();server.listen(0,'127.0.0.1');await once(server,'listening');
-  const port=server.address().port;await new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()));return port;
+// Use Windows UI Automation against the real app window; nothing listens on
+// a debugging port and we never inject browser state or bypass app sign-in.
+function control(app, action, name, kind='any', value='', timeout=20000) {
+  return new Promise((resolve,reject)=>{
+    const args=['-NoProfile','-NonInteractive','-STA','-File',path.join(__dirname,'windows-fixture-accessibility.ps1'),
+      '-FixturePid',String(app.pid),'-Action',action,'-Kind',kind,'-Name',name,'-TimeoutMs',String(timeout)];
+    if(action==='fill')args.push('-InputValue',value);
+    execFile('powershell.exe',args,{cwd:root,env,windowsHide:true,timeout:timeout+10000},error=>{
+      if(error) {
+        const failure=Error('Windows fixture control failed.');
+        failure.name=error.code===2?'ControlUnavailable':error.killed?'ControlTimedOut':'ControlAutomationError';
+        failure.fixtureControl=`${action} ${name}`; // Only fixed control labels, never entered values.
+        reject(failure);
+      } else resolve();
+    });
+  });
 }
+const wait=(app,name,kind='any',timeout=20000)=>control(app,'wait',name,kind,'',timeout);
+const gone=(app,name)=>control(app,'absent',name);
+const press=(app,name)=>control(app,'press',name,'button');
+const fill=(app,name,value)=>control(app,'fill',name,'edit',value);
 async function openApp() {
   nativeStage='locate recovery test executable';
   const target=process.env.CARGO_TARGET_DIR;
   if(!target)throw Error('Expected the test build output directory.');
   const exe=path.join(target,'release','verdant-pos-desktop-test.exe');
   if(!fs.existsSync(exe))throw Error('Recovery-enabled fixture executable was not built.');
-  const port=await freePort();
-  const profile=fs.mkdtempSync(path.join(os.tmpdir(),'verdant-webview2-test-'));
-  nativeStage='launch recovery test executable';
-  const app=spawn(exe,[],{cwd:root,env:{...env,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:`--remote-debugging-port=${port}`,
-    WEBVIEW2_USER_DATA_FOLDER:profile},stdio:'ignore',windowsHide:false});
-  let launchFailed=false;
-  app.once('error',()=>{launchFailed=true});
-  let browser;
+  nativeStage='launch the Windows fixture and find its accessible sign-in form';
+  const app=spawn(exe,[],{cwd:root,env,stdio:'ignore',windowsHide:false});
+  app.once('error',()=>{});
   try {
-    const endpoint=`http://127.0.0.1:${port}`;
-    const end=Date.now()+45000;
-    let endpointReady=false;
-    while(Date.now()<end){
-      if(launchFailed || app.exitCode!==null || app.signalCode!==null){
-        nativeStage='native recovery executable exited during startup';
-        throw Error('Native fixture app exited during startup.');
-      }
-      nativeStage='wait for the loopback WebView2 test endpoint';
-      try {
-        const response=await fetch(`${endpoint}/json/version`,{signal:AbortSignal.timeout(1500)});
-        if(response.ok && typeof (await response.json()).webSocketDebuggerUrl==='string'){endpointReady=true;break;}
-      } catch {}
-      await pause(350);
-    }
-    if(!endpointReady)throw Error('Native WebView test endpoint did not become ready.');
-    // Avoid regular browser download/emulation overrides on the embedded view.
-    // isWebView also lets this pinned Playwright retry discovering its context.
-    nativeStage='attach Playwright to the embedded Windows WebView';
-    browser=await chromium.connectOverCDP(endpoint,{timeout:20000,noDefaults:true,isWebView:true,isLocal:true});
-    nativeStage='find the local fixture page in the Windows WebView';
-    let page;
-    const deadline=Date.now()+30000;
-    while(Date.now()<deadline&&!page){
-      page=browser.contexts().flatMap(c=>c.pages()).find(p=>/^https?:\/\/tauri\.localhost\/?/.test(p.url())||p.url().startsWith('tauri://localhost'));
-      if(!page)await pause(250);
-    }
-    if(!page)throw Error('Native app WebView was not found.');
-    nativeStage='verify the Windows fixture sign-in form and native bridge';
-    page.setDefaultTimeout(20000);
-    await expect(page.getByLabel('Email address')).toBeVisible({timeout:20000});
-    assert.equal(await page.evaluate(()=>Boolean(window.__TAURI_INTERNALS__)),true,'Expected actual native Tauri bridge.');
+    if(!app.pid)throw Error('Native fixture app did not start.');
+    await wait(app,'Email address','edit',45000);
     nativeStage=null;
-    return {app,browser,page};
-  } catch (error) {
-    terminate(app);
-    if(browser)try{await browser.close()}catch{}
-    throw error;
-  }
+    return app;
+  } catch(error) { terminate(app);throw error; }
 }
-async function stopApp(instance) {
-  terminate(instance.app);
+async function stopApp(app) {
+  terminate(app);
   await withTimeout(new Promise(resolve=>{
-    if(instance.app.exitCode!==null||instance.app.signalCode!==null)resolve();
-    else instance.app.once('exit',resolve);
+    if(app.exitCode!==null||app.signalCode!==null)resolve();
+    else app.once('exit',resolve);
   }),15000,'Native app did not terminate.');
-  try{await instance.browser.close()}catch{}
 }
-const dashboard=page=>page.getByRole('heading',{name:'What do you need to do?',exact:true});
-async function login(page) {
-  nativeStage='fill the synthetic sign-in form';
-  await page.getByLabel('Email address').fill('owner@verdant-fixture.test');
-  await page.getByLabel('Password').fill('Verdant-fixture-owner-2026!');
-  await page.getByRole('button',{name:'Sign in',exact:true}).click();
+const dashboard=app=>wait(app,'What do you need to do?', 'any',45000);
+async function login(app) {
+  nativeStage='enter synthetic email';
+  await fill(app,'Email address','owner@verdant-fixture.test');
+  nativeStage='enter synthetic password';
+  await fill(app,'Password','Verdant-fixture-owner-2026!');
+  nativeStage='submit the synthetic sign-in form';
+  await press(app,'Sign in');
   nativeStage='load the synthetic dashboard after native sign-in';
-  await expect(dashboard(page)).toBeVisible({timeout:45000});
+  await dashboard(app);
   nativeStage=null;
 }
 async function main() {
@@ -206,57 +186,55 @@ async function main() {
     await ready('http://127.0.0.1:3001/login');await relay.start();
     const before=await state('reset','POST');
     phase='open and sign into the native Windows fixture';
-    instance=await openApp();await login(instance.page);
-    let page=instance.page;
+    instance=await openApp();await login(instance);
     phase='stage a synthetic sale before ledger delivery';
     const saleRoute='/api/native/v1/recovery/sales',sale=relay.arm(saleRoute,'before');
-    await page.getByRole('button',{name:'Sell to a customer',exact:true}).click();
-    await page.locator('.product').filter({hasText:'Fixture Rice'}).getByRole('button',{name:'Sell to a customer'}).click();
-    await page.getByRole('button',{name:'Add to sale'}).click();
-    await page.getByLabel('Payment method').selectOption('digital');
-    await page.getByRole('button',{name:'Record sale'}).click();
+    await press(instance,'Sell to a customer');
+    await press(instance,'Sell to a customer — Fixture Rice');
+    await press(instance,'Add to sale');
+    await press(instance,'Record sale');
     await withTimeout(sale.reached,10000,'Sale did not reach the pre-ledger interruption point.');
     assertDelta(before,await state('state'));
     phase='stop and restart the native app with a pending sale';
     await stopApp(instance);instance=null;relay.release(sale);
-    instance=await openApp();page=instance.page;await login(page);
-    await expect(page.getByRole('button',{name:'Retry the saved transaction'})).toBeVisible();
+    instance=await openApp();await login(instance);
+    await wait(instance,'Retry the saved transaction','button');
     assert.equal(relay.attempts(saleRoute).length,1,'Sign-in repeated the sale.');
     phase='check and retry the original pending sale';
-    await page.getByRole('button',{name:'Check saved transaction'}).click();
-    await expect(page.getByRole('status')).toHaveText('The result is still unknown. Do not enter a new transaction for the same sale or payment.');
+    await press(instance,'Check saved transaction');
+    await wait(instance,'The result is still unknown. Do not enter a new transaction for the same sale or payment.');
     assertDelta(before,await state('state'));assert.equal(relay.attempts(saleRoute).length,1,'Status check repeated the sale.');
-    await page.getByRole('button',{name:'Retry the saved transaction'}).click();
-    await expect(page.getByRole('button',{name:'Acknowledge receipt'})).toBeVisible({timeout:30000});
+    await press(instance,'Retry the saved transaction');
+    await wait(instance,'Acknowledge receipt','button',30000);
     const attempts=relay.attempts(saleRoute);assert.equal(attempts.length,2);assert.ok(attempts[0].equals(attempts[1]),'Retry body differs.');
     assert.equal(JSON.parse(attempts[0]).items[0].product_id,before.fixture.products.rice);
     assertDelta(before,await state('state'),{sales:1,payments:1,movements:1,cashbook:1,requests:1});
-    await page.getByRole('button',{name:'Acknowledge receipt'}).click();
-    await expect(page.getByRole('heading',{name:'Transaction recovery'})).toHaveCount(0);
+    await press(instance,'Acknowledge receipt');
+    await gone(instance,'Acknowledge receipt');
     note('Before-ledger native stop: an explicit identical retry recorded exactly one synthetic sale.');
 
     phase='record synthetic udhaar before withholding the response';
     const creditRoute='/api/native/v1/recovery/credits',credit=relay.arm(creditRoute,'after');
     // Native restart returns to the dashboard, not to the sale screen.
-    await expect(dashboard(page)).toBeVisible();
-    await page.getByRole('button',{name:'Collect udhaar',exact:true}).click();
-    await page.locator('.product').filter({hasText:'Fixture Credit Customer'}).getByRole('button',{name:'Collect udhaar'}).click();
-    await page.getByLabel('Amount received').fill('2.50');await page.getByRole('button',{name:'Record payment'}).click();
+    await dashboard(instance);
+    await press(instance,'Collect udhaar');
+    await press(instance,'Collect udhaar — Fixture Credit Customer');
+    await fill(instance,'Amount received','2.50');await press(instance,'Record payment');
     const result=await withTimeout(credit.reached,10000,'Payment did not reach the post-ledger interruption point.');
     assert.equal(result.status,200);assertDelta(before,await state('state'),{sales:1,payments:2,movements:1,cashbook:2,requests:2});
     phase='stop and restart after payment is recorded';
     await stopApp(instance);instance=null;relay.release(credit);
-    instance=await openApp();page=instance.page;await login(page);
-    await page.getByRole('button',{name:'Check saved transaction'}).click();
-    await expect(page.getByRole('button',{name:'Acknowledge receipt'})).toBeVisible({timeout:30000});
+    instance=await openApp();await login(instance);
+    await press(instance,'Check saved transaction');
+    await wait(instance,'Acknowledge receipt','button',30000);
     assert.equal(relay.attempts(creditRoute).length,1,'Already-recorded payment was sent twice.');
     phase='verify receipt survives another native restart';
     await stopApp(instance);instance=null;
-    instance=await openApp();page=instance.page;await login(page);
-    await expect(page.getByRole('button',{name:'Acknowledge receipt'})).toBeVisible();
+    instance=await openApp();await login(instance);
+    await wait(instance,'Acknowledge receipt','button');
     assert.equal(relay.attempts(creditRoute).length,1,'Payment was resent during receipt restart.');
-    await page.getByRole('button',{name:'Acknowledge receipt'}).click();
-    await expect(page.getByRole('heading',{name:'Transaction recovery'})).toHaveCount(0);
+    await press(instance,'Acknowledge receipt');
+    await gone(instance,'Acknowledge receipt');
     const final=await state('state');assertDelta(before,final,{sales:1,payments:2,movements:1,cashbook:2,requests:2});
     assert.equal(Number(final.products.find(x=>x.id===before.fixture.products.rice).current_stock),9);
     assert.equal(Number(final.sales.find(x=>x.id===before.fixture.sales.credit).balance_due),4.5);
@@ -271,7 +249,8 @@ if(require.main===module)main().catch(error=>{
   // Only fixed test labels and error classes, never tokens, request payloads or full screen text.
   const detail=(error?.name||'Error').replace(/[^A-Za-z]/g,'').slice(0,40);
   const stage=nativeStage?`${phase}: ${nativeStage}`:phase;
-  console.log(`::error title=Verdant Windows recovery::Failure during ${stage} (${detail}).`);
+  const control=error?.fixtureControl?` [${error.fixtureControl}]`:'';
+  console.log(`::error title=Verdant Windows recovery::Failure during ${stage}${control} (${detail}).`);
   process.exitCode=1;
 });
 module.exports={createRelay};

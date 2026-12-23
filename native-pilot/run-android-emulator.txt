@@ -1,1 +1,1 @@
-2026-12-22: check unreadable protected record blocks writes and preserves its synthetic pending sale.
+2026-12-23: cold-start the Android fixture with a still-unreadable pending record.

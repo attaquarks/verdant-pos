@@ -59,7 +59,7 @@ try {
   Check-Exit 'Recovery-enabled native executable build'
   Write-Output '::notice title=Verdant Windows test::Recovery-enabled native app compiled'
   # Uses only the built fixture executable, a disposable local-only PGlite
-  # backend, and a temporary WebView2 debugging port on this hosted runner.
+  # backend, and Windows accessibility automation on this hosted runner.
   Push-Location (Resolve-Path '../..')
   try {
     node native-app/tests/windows-native-recovery.cjs
