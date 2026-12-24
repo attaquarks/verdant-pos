@@ -32,6 +32,36 @@ class DriverChecks(unittest.TestCase):
         self.assertIs(driver.find(root,'Digital',exact=True),digital)
         self.assertIs(driver.find(root,'Amount',field=True),amount)
 
+    def test_login_replaces_dropped_input_before_submitting(self):
+        first=Element('node',{'focused':'true','text':'owner@verdant-fixture.tes'})
+        correct=Element('node',{'focused':'true','text':driver.FIXTURE_EMAIL})
+        with patch.object(driver,'focused_field',return_value=first), \
+             patch.object(driver,'wait',side_effect=[(None,first),(None,correct)]), \
+             patch.object(driver,'adb') as adb,patch.object(driver,'dismiss_fixture_keyboard') as dismiss:
+            driver.enter_login_field('Email address',driver.FIXTURE_EMAIL)
+            self.assertEqual(adb.call_args_list[0].args,('shell','input','keycombination','113','29'))
+            self.assertEqual(adb.call_args_list[3].args,adb.call_args_list[0].args)
+            self.assertEqual(adb.call_count,6)
+            dismiss.assert_called_once()
+
+    def test_login_does_not_submit_a_changed_email_or_depend_on_unmasked_password(self):
+        wrong=Element('node',{'focused':'false','text':'incomplete'})
+        with patch.object(driver,'enter_login_field') as fill,patch.object(driver,'wait',return_value=(None,wrong)),patch.object(driver,'tap') as tap:
+            with self.assertRaisesRegex(AssertionError,'changed before submission'):
+                driver.submit_synthetic_signin(30)
+            self.assertTrue(fill.call_args.kwargs['masked'])
+            tap.assert_not_called()
+        masked=Element('node',{'focused':'true','password':'true','text':''})
+        with patch.object(driver,'focused_field',return_value=masked),patch.object(driver,'wait',return_value=(None,masked)), \
+             patch.object(driver,'adb'),patch.object(driver,'dismiss_fixture_keyboard'):
+            driver.enter_login_field('Password',driver.FIXTURE_PASSWORD,masked=True)
+
+    def test_keyboard_back_is_only_sent_when_the_keyboard_is_shown(self):
+        with patch.object(driver,'adb',side_effect=['mInputShown=false','mInputShown=true','']) as adb:
+            driver.dismiss_fixture_keyboard();driver.dismiss_fixture_keyboard()
+            self.assertEqual(adb.call_count,3)
+            self.assertEqual(adb.call_args.args,('shell','input','keyevent','4'))
+
     def test_receipt_search_starts_at_the_top_without_resubmitting(self):
         with patch.object(driver,'scroll_to_top') as top, patch.object(driver,'wait') as wait, patch.object(driver,'tap') as tap:
             driver.confirm('Sale confirmed.')

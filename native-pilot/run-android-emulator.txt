@@ -1,1 +1,1 @@
-2026-12-23: cold-start the Android fixture with a still-unreadable pending record.
+2026-12-24: verify synthetic login field focus and input before running Android recovery cases.

@@ -108,12 +108,7 @@ def force_stop():
 def sign_in():
     ui.adb('shell','am','start','-W','-n',ui.APP+'/.MainActivity')
     ui.wait('Email address',60,field=True)
-    ui.enter('Email address','owner@verdant-fixture.test');ui.enter('Password','Verdant-fixture-owner-2026!')
-    ui.tap('Sign in')
-    try: ui.wait('What do you need to do?',45,scroll=True,exact=True)
-    except AssertionError:
-        ui.diagnose_signin()
-        raise
+    ui.submit_synthetic_signin(45)
     ui.scroll_to_top()
 
 

@@ -6,6 +6,8 @@ from pathlib import Path
 APK=Path(os.environ.get('VERDANT_ANDROID_APK','native-app/android/android/app/build/outputs/apk/release/app-release.apk'))
 APP='com.verdantpos.cloudpilot.android'
 HEADERS={'x-verdant-fixture':'local-tests-only'}
+FIXTURE_EMAIL='owner@verdant-fixture.test'
+FIXTURE_PASSWORD='Verdant-fixture-owner-2026!'
 
 def adb(*args, timeout=45):
     return subprocess.run(['adb',*args],check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=timeout).stdout
@@ -102,6 +104,50 @@ def enter(label,value,scroll=False):
     adb('shell','input','text',value)
     adb('shell','input','keyevent','4')
 
+def focused_field(label):
+    for _ in range(4):
+        _,field=wait(label,timeout=8,field=True)
+        if field.get('focused')=='true':return field
+        tap_node(field)
+    _,field=wait(label,timeout=8,field=True)
+    if field.get('focused')!='true':raise AssertionError('Could not focus synthetic sign-in field: '+label)
+    return field
+
+def dismiss_fixture_keyboard():
+    # Back can leave the app if the IME never opened; only press it when shown.
+    keyboard=adb('shell','dumpsys','input_method')
+    if re.search(r'\b(?:mInputShown|mIsInputViewShown)=true\b',keyboard):
+        adb('shell','input','keyevent','4')
+
+def enter_login_field(label,value,masked=False):
+    for _ in range(3):
+        field=focused_field(label)
+        if masked and field.get('password')!='true':raise AssertionError('Synthetic password field is not marked protected')
+        # Replace prior text rather than appending if Android dropped a key or focus changed.
+        adb('shell','input','keycombination','113','29') # Ctrl+A
+        adb('shell','input','keyevent','67') # Delete
+        adb('shell','input','text',value)
+        _,field=wait(label,timeout=10,field=True)
+        observed=field.get('text','')
+        # Some Android images redact the password node's text entirely.
+        entered = (field.get('password')=='true' and (not observed or len(observed)==len(value))) if masked else observed==value
+        if field.get('focused')=='true' and entered:
+            dismiss_fixture_keyboard()
+            return
+    raise AssertionError('Synthetic sign-in input verification failed: '+label)
+
+def submit_synthetic_signin(timeout):
+    # A failed field fill is never submitted. Do not retry authentication calls.
+    enter_login_field('Email address',FIXTURE_EMAIL)
+    enter_login_field('Password',FIXTURE_PASSWORD,masked=True)
+    _,email=wait('Email address',timeout=10,field=True)
+    if email.get('text')!=FIXTURE_EMAIL:raise AssertionError('Synthetic email changed before submission')
+    tap('Sign in',scroll=True)
+    try:wait('What do you need to do?',timeout,scroll=True,exact=True)
+    except AssertionError:
+        diagnose_signin()
+        raise
+
 def confirm(label):
     # The status banner sits above the form, outside a short viewport after submitting.
     # Move back to the banner without ever pressing the submit button a second time.
@@ -122,17 +168,8 @@ def main():
     if not APK.is_file():raise AssertionError('Test APK was not built')
     adb('reverse','tcp:3000','tcp:3000');adb('reverse','tcp:54321','tcp:54321')
     adb('install','-r',str(APK),timeout=120);adb('shell','am','start','-W','-n',APP+'/.MainActivity');mark('Installed and opened Android app')
-    wait('Email address',90,field=True);enter('Email address','owner@verdant-fixture.test')
-    enter('Password','Verdant-fixture-owner-2026!')
-    try:
-        root=snapshot();fields=[n for n in root.iter('node') if n.get('content-desc','').casefold()=='email address']
-        mark('Synthetic email field matches: '+str(any(n.get('text','').lower()=='owner@verdant-fixture.test' for n in fields)))
-    except Exception:mark('Synthetic email field check unavailable')
-    tap('Sign in')
-    try:wait('What do you need to do?',90)
-    except AssertionError:
-        diagnose_signin()
-        raise
+    wait('Email address',90,field=True)
+    submit_synthetic_signin(90)
     mark('Synthetic shop sign-in passed')
     tap('Check stock / maal',scroll=True);wait('Fixture Rice',30,scroll=True);mark('Android stock view opened')
     scroll_to_top();tap('Back');tap('Sell to a customer',scroll=True)
