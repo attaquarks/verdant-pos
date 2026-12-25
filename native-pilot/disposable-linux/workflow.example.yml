@@ -1,0 +1,28 @@
+name: Verdant disposable Linux
+on:
+  push:
+    branches: [pilot/native-cloud-20261212]
+    paths:
+      - '.github/workflows/verdant-disposable-linux.yml'
+      - 'native-pilot/disposable-linux/**'
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: verdant-disposable-linux-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  unlinked-ledger:
+    if: github.repository == 'attaquarks/verdant-pos' && github.ref == 'refs/heads/pilot/native-cloud-20261212'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Verify real Auth and ledger with two synthetic shops
+        shell: bash
+        run: bash native-pilot/disposable-linux/run.sh
